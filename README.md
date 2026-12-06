@@ -5,7 +5,9 @@ A fastfetch-style system info tool, with two twists the others don't have:
 1. **Animated logos** — GIF / WebP / PNG / JPG, rendered with Kitty graphics, iTerm2 inline images, sixel, or a half-block ANSI fallback. With no image given it shows a built-in logo of your distro (auto-detected from `/etc/os-release`): a coin that spins once on terminals with graphics, ASCII art elsewhere.
 2. **Optional live mode** — pass `--live` and it stays open, animating the logo until Ctrl-C. Without it, behaves like fastfetch: print the first frame and exit.
 
-![livefetch](docs/demo.gif)
+![livefetch on Linux: the Arch coin spinning in foot](docs/demo-linux.webp)
+
+![livefetch on macOS: the built-in apple logo in kitty](docs/demo-macos.webp)
 
 ## Install
 
