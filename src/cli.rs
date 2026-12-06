@@ -67,7 +67,8 @@ pub struct Args {
     /// Animate a still picture: `spin`, `pulse`, `float` or `none`. Plays one
     /// loop unless `--loops`, `--duration` or `--live` say otherwise. The
     /// built-in image logo spins by default; a static `--image` spins when
-    /// one of those three flags is given.
+    /// one of those three flags is given. The ASCII logo has a single
+    /// animation (a sweep of light), which `none` turns off.
     #[arg(long, value_enum)]
     pub effect: Option<crate::image::Effect>,
 

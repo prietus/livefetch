@@ -54,15 +54,19 @@ pub fn run(
     stdout.flush()?;
 
     paint_info(&mut stdout, &info_lines, info_col, info_rows)?;
-    if image.is_none() {
-        if let Some(logo) = ascii_logo {
-            paint_logo(&mut stdout, logo)?;
-        }
-    }
     stdout.flush()?;
 
-    let mut renderer =
-        image.map(|asset| renderers::build(proto, asset, (image_cols, image_rows), cell));
+    let mut renderer: Option<Box<dyn renderers::Renderer>> = match (image, ascii_logo) {
+        (Some(asset), _) => Some(renderers::build(proto, asset, (image_cols, image_rows), cell)),
+        (None, Some(logo)) => {
+            // Looping forever: rest a moment between sweeps.
+            let unbounded = cfg.loops.is_none() && cfg.duration.is_none();
+            let pause = (cfg.live && unbounded).then(|| Duration::from_millis(1800));
+            let animate = cfg.animate && cfg.effect != Some(crate::image::Effect::None);
+            Some(Box::new(renderers::AsciiLogoRenderer::new(logo, animate, pause)))
+        }
+        (None, None) => None,
+    };
 
     install_signal_handlers();
 
@@ -183,21 +187,6 @@ fn paint_info<W: Write>(
         if let Some(line) = lines.get(i as usize) {
             out.write_all(line.as_bytes())?;
         }
-    }
-    write!(out, "\x1b8")?;
-    Ok(())
-}
-
-/// Paint a static ASCII logo once at the saved anchor. Each line writes at
-/// column 0 of its row; the info column is positioned to the right of
-/// `image_cols + gutter`, so the two never collide. Static, so no redraws.
-fn paint_logo<W: Write>(out: &mut W, logo: &Logo) -> Result<()> {
-    for (i, line) in logo.lines.iter().enumerate() {
-        write!(out, "\x1b8")?;
-        if i > 0 {
-            write!(out, "\x1b[{}B", i)?;
-        }
-        out.write_all(line.as_bytes())?;
     }
     write!(out, "\x1b8")?;
     Ok(())

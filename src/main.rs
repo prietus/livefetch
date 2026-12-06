@@ -85,5 +85,15 @@ fn main() -> Result<()> {
         }
     }
 
+    // The ASCII logo gets one sweep of its shine by default, like the coin's
+    // one turn, but only when someone is watching.
+    if ascii_logo.is_some() && cfg.effect != Some(image::Effect::None) {
+        use crossterm::tty::IsTty;
+        let wants_play = cfg.live || cfg.loops.is_some() || cfg.duration.is_some();
+        if !wants_play && std::io::stdout().is_tty() {
+            cfg.loops = Some(1);
+        }
+    }
+
     layout::run(cfg, image, ascii_logo, proto, term)
 }

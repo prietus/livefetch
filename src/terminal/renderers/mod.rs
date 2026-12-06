@@ -1,4 +1,5 @@
 mod ansi;
+mod ascii_logo;
 mod iterm2;
 mod kitty;
 mod sixel;
@@ -10,6 +11,8 @@ use anyhow::Result;
 
 use crate::image::ImageAsset;
 use crate::terminal::{CellSize, Protocol};
+
+pub use ascii_logo::AsciiLogoRenderer;
 
 /// A renderer paints one frame of an animation.
 ///

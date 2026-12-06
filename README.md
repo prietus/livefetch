@@ -75,6 +75,8 @@ livefetch --logo debian --live          # another distro, spinning until Ctrl-C
 livefetch --effect pulse --loops 2      # a different animation
 livefetch --effect none                 # still coin, exits immediately
 livefetch --logo-style ascii            # always the ASCII art
+# The ASCII art is animated too: a band of light sweeps across it once
+# (again and again with --live). `--effect none` keeps it plain.
 
 # Effects also bring any still picture to life: spin, pulse or float
 livefetch --image ~/Pictures/avatar.png --effect float   # one loop, then exit
@@ -105,7 +107,7 @@ livefetch --image logo.gif --chroma '#ffffff' --chroma-tolerance 32
 | `--modules <a,b,c>` | Override the module list (wins over `--detail`). |
 | `--list-modules` | Print every available module + description. |
 | `--logo <NAME>` | Built-in distro logo when no `--image` is given. `auto` (default), `none`, or any name from `--list-logos`. |
-| `--effect <spin\|pulse\|float\|none>` | Animation for a still picture. Plays one loop unless `--loops`, `--duration` or `--live` say otherwise. The built-in image logo uses `spin` by default; a static `--image` stays still unless you give an effect or one of those three flags (which imply `spin`). Already-animated images are left as they are. |
+| `--effect <spin\|pulse\|float\|none>` | Animation for a still picture. Plays one loop unless `--loops`, `--duration` or `--live` say otherwise. The built-in image logo uses `spin` by default; a static `--image` stays still unless you give an effect or one of those three flags (which imply `spin`). Already-animated images are left as they are. The ASCII logo has one animation of its own, a sweep of light; `none` turns it off. |
 | `--logo-style <auto\|image\|ascii>` | Built-in logo when no `--image` is given. `auto` (default): image logo on Kitty / iTerm2 / sixel, ASCII art elsewhere. |
 | `--list-logos` | Print every built-in ASCII logo name. |
 | `--chroma <auto\|#RRGGBB\|none>` | Remove a solid background colour from the image. |
