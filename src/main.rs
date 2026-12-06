@@ -58,7 +58,6 @@ fn main() -> Result<()> {
             matches!(proto, Protocol::Kitty | Protocol::Iterm2 | Protocol::Sixel)
         }
     };
-    let mut effect = cfg.effect;
     if image.is_none() && want_emblem {
         if let Some(frame) = ascii_logo.and_then(|l| logo::emblem::render(l.name)) {
             image = Some(image::ImageAsset {
@@ -67,15 +66,23 @@ fn main() -> Result<()> {
                 raw: Vec::new(),
             });
             ascii_logo = None;
-            // Out of the box the coin does one turn and hands the prompt back.
-            effect = effect.or(Some(image::Effect::Spin));
-            if !cfg.live && cfg.loops.is_none() && cfg.duration.is_none() {
-                cfg.loops = Some(1);
-            }
+            // Out of the box the coin spins.
+            cfg.effect = cfg.effect.or(Some(image::Effect::Spin));
         }
     }
-    if let (Some(asset), Some(effect)) = (image.as_mut(), effect) {
-        image::effect::apply(asset, effect);
+
+    // Still pictures: asking for an effect and asking for playback imply each
+    // other, so neither `--effect spin` nor `--live` alone leaves it frozen.
+    if let Some(asset) = image.as_mut().filter(|a| a.frames.len() == 1) {
+        let wants_play = cfg.live || cfg.loops.is_some() || cfg.duration.is_some();
+        let effect = match cfg.effect {
+            Some(e) => e,
+            None if wants_play => image::Effect::Spin,
+            None => image::Effect::None,
+        };
+        if image::effect::apply(asset, effect) && !wants_play {
+            cfg.loops = Some(1);
+        }
     }
 
     layout::run(cfg, image, ascii_logo, proto, term)

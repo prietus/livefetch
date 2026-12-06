@@ -68,7 +68,7 @@ livefetch --logo arch
 livefetch --list-logos
 
 # No flags: the built-in logo of your distro. On Kitty / iTerm2 / sixel
-# terminals it is a brand-coloured coin that spins once and hands the prompt
+# terminals it is a brand-coloured coin (a blue apple on macOS) that spins once and hands the prompt
 # back; elsewhere it is the ASCII art.
 livefetch
 livefetch --logo debian --live          # another distro, spinning until Ctrl-C
@@ -77,7 +77,8 @@ livefetch --effect none                 # still coin, exits immediately
 livefetch --logo-style ascii            # always the ASCII art
 
 # Effects also bring any still picture to life: spin, pulse or float
-livefetch --image ~/Pictures/avatar.png --effect float --live
+livefetch --image ~/Pictures/avatar.png --effect float   # one loop, then exit
+livefetch --image ~/Pictures/avatar.png --live           # spins until Ctrl-C
 
 # Strip a solid background from the logo (handy for transparent-looking gifs).
 # Only the background connected to the image borders is removed, so details of
@@ -104,7 +105,7 @@ livefetch --image logo.gif --chroma '#ffffff' --chroma-tolerance 32
 | `--modules <a,b,c>` | Override the module list (wins over `--detail`). |
 | `--list-modules` | Print every available module + description. |
 | `--logo <NAME>` | Built-in distro logo when no `--image` is given. `auto` (default), `none`, or any name from `--list-logos`. |
-| `--effect <spin\|pulse\|float\|none>` | Animation for a still picture. The built-in image logo uses `spin` by default (one loop, unless `--loops`, `--duration` or `--live` say otherwise). A static `--image` stays still unless an effect is given, and then needs `--loops`, `--duration` or `--live` to play. Already-animated images are left as they are. |
+| `--effect <spin\|pulse\|float\|none>` | Animation for a still picture. Plays one loop unless `--loops`, `--duration` or `--live` say otherwise. The built-in image logo uses `spin` by default; a static `--image` stays still unless you give an effect or one of those three flags (which imply `spin`). Already-animated images are left as they are. |
 | `--logo-style <auto\|image\|ascii>` | Built-in logo when no `--image` is given. `auto` (default): image logo on Kitty / iTerm2 / sixel, ASCII art elsewhere. |
 | `--list-logos` | Print every built-in ASCII logo name. |
 | `--chroma <auto\|#RRGGBB\|none>` | Remove a solid background colour from the image. |

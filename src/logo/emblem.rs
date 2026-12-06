@@ -1,8 +1,9 @@
-//! Built-in image logos: a brand-coloured disc ("coin") with the distro mark
-//! in white, rendered at runtime from a small bundled alpha mask. They give
-//! `--effect` something to animate when the user has no image of their own.
+//! Built-in image logos. Most are a brand-coloured disc ("coin") with the
+//! distro mark in white, rendered at runtime from a small bundled alpha mask;
+//! a few are ready-made full-colour pictures. They give `--effect` something
+//! to animate when the user has no image of their own.
 //!
-//! The masks in `assets/emblems/` are rasterised from the font-logos project
+//! The pictures in `assets/emblems/` are derived from the font-logos project
 //! (https://github.com/lukas-w/font-logos, Unlicense); see THIRD-PARTY-LICENSES.
 
 use std::time::Duration;
@@ -18,16 +19,25 @@ const MARK_SCALE: f32 = 0.58;
 
 struct Emblem {
     name: &'static str,
-    color: [u8; 3],
-    mask: &'static [u8],
+    /// Coin colour; `None` when the PNG is a finished RGBA picture to show
+    /// as it is rather than a mask for the mark.
+    color: Option<[u8; 3]>,
+    png: &'static [u8],
 }
 
 macro_rules! emblem {
     ($name:literal, $r:literal, $g:literal, $b:literal) => {
         Emblem {
             name: $name,
-            color: [$r, $g, $b],
-            mask: include_bytes!(concat!("../../assets/emblems/", $name, ".png")),
+            color: Some([$r, $g, $b]),
+            png: include_bytes!(concat!("../../assets/emblems/", $name, ".png")),
+        }
+    };
+    ($name:literal) => {
+        Emblem {
+            name: $name,
+            color: None,
+            png: include_bytes!(concat!("../../assets/emblems/", $name, ".png")),
         }
     };
 }
@@ -49,20 +59,26 @@ static EMBLEMS: &[Emblem] = &[
     emblem!("gentoo", 84, 72, 122),
     emblem!("void", 71, 128, 97),
     emblem!("kali", 54, 123, 240),
-    emblem!("macos", 85, 85, 90),
+    emblem!("macos"),
     emblem!("windows", 0, 120, 212),
     emblem!("tux", 60, 60, 66),
 ];
 
-/// Render the coin for `name`, or `None` if there is no emblem for it.
+/// Render the image logo for `name`, or `None` if there is no emblem for it.
 pub fn render(name: &str) -> Option<Frame> {
     let emblem = EMBLEMS.iter().find(|e| e.name == name)?;
-    let mask = image::load_from_memory(emblem.mask).ok()?.to_luma8();
+    let decoded = image::load_from_memory(emblem.png).ok()?;
+    let delay = Duration::from_millis(100);
+    let Some([r, g, b]) = emblem.color else {
+        let art = decoded.to_rgba8();
+        let (width, height) = art.dimensions();
+        return Some(Frame { width, height, rgba: art.into_raw(), delay });
+    };
+    let mask = decoded.to_luma8();
     let mark_px = (SIZE as f32 * MARK_SCALE) as u32;
     let mask = image::imageops::resize(&mask, mark_px, mark_px, FilterType::Triangle);
     let offset = (SIZE - mark_px) / 2;
 
-    let [r, g, b] = emblem.color;
     let centre = SIZE as f32 / 2.0;
     let radius = centre - 1.0;
     let mut rgba = Vec::with_capacity((SIZE * SIZE * 4) as usize);
@@ -84,7 +100,7 @@ pub fn render(name: &str) -> Option<Frame> {
             rgba.extend_from_slice(&[mix(r), mix(g), mix(b), (alpha * 255.0).round() as u8]);
         }
     }
-    Some(Frame { width: SIZE, height: SIZE, rgba, delay: Duration::from_millis(100) })
+    Some(Frame { width: SIZE, height: SIZE, rgba, delay })
 }
 
 #[cfg(test)]
@@ -95,10 +111,10 @@ mod tests {
     fn every_ascii_logo_has_an_emblem() {
         for logo in crate::logo::ALL {
             let f = render(logo.name).unwrap_or_else(|| panic!("no emblem for {}", logo.name));
-            assert_eq!(f.rgba.len(), (SIZE * SIZE * 4) as usize);
-            // Transparent corner, opaque coin, some white mark.
+            assert_eq!(f.rgba.len(), (f.width * f.height * 4) as usize);
+            // Transparent corner, and something opaque to look at.
             assert_eq!(f.rgba[3], 0);
-            assert!(f.rgba.chunks_exact(4).any(|p| p == [255, 255, 255, 255]));
+            assert!(f.rgba.chunks_exact(4).filter(|p| p[3] == 255).count() > 1000);
         }
     }
 }

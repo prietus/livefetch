@@ -36,9 +36,10 @@ THE SOFTWARE.
 font-logos — https://github.com/lukas-w/font-logos
 ================================================================================
 
-The alpha masks in assets/emblems/ (except windows.png, which is drawn by hand)
+The pictures in assets/emblems/ (except windows.png, which is drawn by hand)
 are rasterised from glyphs of the font-logos icon font, as shipped in Symbols
-Nerd Font. font-logos is released into the public domain under the Unlicense
-(https://unlicense.org). The logos themselves are trademarks of their
-respective owners and are used here only to identify the corresponding
-operating system or distribution.
+Nerd Font: as plain alpha masks or, for macos.png, as the silhouette of a
+picture coloured for livefetch. font-logos is released into the public domain
+under the Unlicense (https://unlicense.org). The logos themselves are
+trademarks of their respective owners and are used here only to identify the
+corresponding operating system or distribution.

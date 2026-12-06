@@ -64,9 +64,10 @@ pub struct Args {
     #[arg(long, value_name = "NAME")]
     pub logo: Option<String>,
 
-    /// Animate a still picture: `spin`, `pulse`, `float` or `none`. The
-    /// built-in image logo spins by default; a static `--image` stays still
-    /// unless an effect is given.
+    /// Animate a still picture: `spin`, `pulse`, `float` or `none`. Plays one
+    /// loop unless `--loops`, `--duration` or `--live` say otherwise. The
+    /// built-in image logo spins by default; a static `--image` spins when
+    /// one of those three flags is given.
     #[arg(long, value_enum)]
     pub effect: Option<crate::image::Effect>,
 
