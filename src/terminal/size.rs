@@ -6,47 +6,91 @@ pub struct CellSize {
     pub cols: u16,
     #[allow(dead_code)]
     pub rows: u16,
-    /// Pixel size of a single cell, if the terminal answered CSI 16t.
+    /// Pixel size of a single cell, if the terminal told us.
     pub cell_px: Option<(u16, u16)>,
+    /// The terminal lists sixel graphics in its device attributes.
+    pub sixel: bool,
+    /// Number of sixel colour registers, if the terminal reported it.
+    pub sixel_colors: Option<u32>,
 }
 
 pub fn cell_pixel_size() -> CellSize {
     let (cols, rows) = crossterm::terminal::size().unwrap_or((80, 24));
-    let cell_px = query_cell_pixels();
-    CellSize { cols, rows, cell_px }
+    let reply = query_terminal().unwrap_or_default();
+    let cell_px = reply.cell_px.or_else(|| winsize_cell_px(cols, rows));
+    CellSize {
+        cols,
+        rows,
+        cell_px,
+        sixel: reply.sixel,
+        sixel_colors: reply.sixel_colors,
+    }
 }
 
-/// Asks the terminal for the pixel size of a cell using `CSI 16 t`.
-/// Returns `None` if the terminal doesn't respond in time.
-fn query_cell_pixels() -> Option<(u16, u16)> {
-    if !crossterm::tty::IsTty::is_tty(&io::stdout()) {
+#[derive(Default, Debug, PartialEq)]
+struct Reply {
+    cell_px: Option<(u16, u16)>,
+    sixel: bool,
+    sixel_colors: Option<u32>,
+}
+
+/// One round-trip asking for the cell pixel size (`CSI 16 t`), the number of
+/// sixel colour registers (XTSMGRAPHICS) and the device attributes (DA1).
+/// Practically every terminal answers DA1, and it is sent last, so its reply
+/// marks the end: terminals that ignore the first two don't cost a timeout.
+fn query_terminal() -> Option<Reply> {
+    // Both ends must be the terminal: we write the query to stdout and read
+    // the answer from stdin. Otherwise the reply would be left unread and
+    // show up as garbage at the prompt.
+    use crossterm::tty::IsTty;
+    if !io::stdout().is_tty() || !io::stdin().is_tty() {
         return None;
     }
     let _raw = RawGuard::enable().ok()?;
     let mut out = io::stdout();
-    out.write_all(b"\x1b[16t").ok()?;
+    out.write_all(b"\x1b[16t\x1b[?1;1;0S\x1b[c").ok()?;
     out.flush().ok()?;
     let resp = read_response(Duration::from_millis(150))?;
-    parse_16t(&resp)
+    Some(parse_reply(&resp))
 }
 
-fn parse_16t(buf: &[u8]) -> Option<(u16, u16)> {
-    // Expected: ESC [ 6 ; <H> ; <W> t  (possibly preceded by other bytes)
-    let s = std::str::from_utf8(buf).ok()?;
-    let start = s.find("\x1b[")?;
-    let tail = &s[start + 2..];
-    let end = tail.find('t')?;
-    let body = &tail[..end];
-    let parts: Vec<&str> = body.split(';').collect();
-    if parts.len() != 3 || parts[0] != "6" {
+fn parse_reply(buf: &[u8]) -> Reply {
+    let mut reply = Reply::default();
+    let s = String::from_utf8_lossy(buf);
+    for seq in s.split("\x1b[").skip(1) {
+        let Some(end) = seq.find(|c: char| ('@'..='~').contains(&c)) else {
+            continue;
+        };
+        let params: Vec<&str> = seq[..end].split(';').collect();
+        match (&seq[end..end + 1], params.as_slice()) {
+            // CSI 6 ; <H> ; <W> t
+            ("t", ["6", h, w]) => {
+                if let (Ok(h), Ok(w)) = (h.parse::<u16>(), w.parse::<u16>()) {
+                    if w > 0 && h > 0 {
+                        reply.cell_px = Some((w, h));
+                    }
+                }
+            }
+            // CSI ? 1 ; 0 ; <N> S
+            ("S", ["?1", "0", n]) => reply.sixel_colors = n.parse().ok(),
+            // CSI ? <class> ; <attr> ; … c  — attribute 4 is sixel.
+            ("c", [first, rest @ ..]) if first.starts_with('?') => {
+                reply.sixel = rest.contains(&"4");
+            }
+            _ => {}
+        }
+    }
+    reply
+}
+
+/// Fallback for terminals that don't answer `CSI 16 t` but do fill in the
+/// pixel fields of the window size (xterm with window ops disabled, …).
+fn winsize_cell_px(cols: u16, rows: u16) -> Option<(u16, u16)> {
+    let ws = crossterm::terminal::window_size().ok()?;
+    if ws.width == 0 || ws.height == 0 || cols == 0 || rows == 0 {
         return None;
     }
-    let h: u16 = parts[1].parse().ok()?;
-    let w: u16 = parts[2].parse().ok()?;
-    if w == 0 || h == 0 {
-        return None;
-    }
-    Some((w, h))
+    Some((ws.width / cols, ws.height / rows))
 }
 
 #[cfg(unix)]
@@ -91,8 +135,8 @@ fn read_response(timeout: Duration) -> Option<Vec<u8>> {
             break;
         }
         buf.extend_from_slice(&chunk[..n as usize]);
-        // CSI t-form responses end in 't'. Bail as soon as we see one.
-        if buf.contains(&b't') {
+        // The DA1 reply (`CSI ? … c`) is the last one. Bail as soon as we see it.
+        if buf.contains(&b'c') {
             return Some(buf);
         }
     }
@@ -122,5 +166,27 @@ impl RawGuard {
 impl Drop for RawGuard {
     fn drop(&mut self) {
         let _ = crossterm::terminal::disable_raw_mode();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_full_reply() {
+        let r = parse_reply(b"\x1b[6;20;10t\x1b[?1;0;1024S\x1b[?62;4;22;28c");
+        assert_eq!(
+            r,
+            Reply { cell_px: Some((10, 20)), sixel: true, sixel_colors: Some(1024) }
+        );
+    }
+
+    #[test]
+    fn parses_da1_only() {
+        assert_eq!(parse_reply(b"\x1b[?62;22c"), Reply::default());
+        assert!(parse_reply(b"\x1b[?4c").cell_px.is_none());
+        assert!(!parse_reply(b"\x1b[?4c").sixel);
+        assert!(parse_reply(b"\x1b[?1;2;4c").sixel);
     }
 }

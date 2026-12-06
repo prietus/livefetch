@@ -27,23 +27,56 @@ fn main() -> Result<()> {
         return Ok(());
     }
 
-    let cfg = config::load(args.config.as_deref())?.merge_cli(&args);
+    let mut cfg = config::load(args.config.as_deref())?.merge_cli(&args);
 
-    let image = match cfg.image_path.as_deref() {
+    let term = terminal::cell_pixel_size();
+    let proto = terminal::detect_protocol(&cfg, &term);
+
+    let mut image = match cfg.image_path.as_deref() {
         Some(path) => {
             let mut asset = image::load(path)?;
-            image::chroma::apply(&mut asset, cfg.chroma, cfg.chroma_tolerance);
+            image::chroma::apply(&mut asset, cfg.chroma, cfg.chroma_fill, cfg.chroma_tolerance);
             Some(asset)
         }
         None => None,
     };
 
-    let ascii_logo = if image.is_none() {
+    let mut ascii_logo = if image.is_none() {
         logo::lookup(&cfg.logo)
     } else {
         None
     };
 
-    let proto = terminal::detect_protocol(&cfg);
-    layout::run(cfg, image, ascii_logo, proto)
+    // No image of the user's own: show the built-in image logo (a spinning
+    // coin) rather than the ASCII one, which stays as the fallback for
+    // terminals without graphics and distros without an emblem.
+    use terminal::Protocol;
+    let want_emblem = match cfg.logo_style {
+        logo::LogoStyle::Ascii => false,
+        logo::LogoStyle::Image => proto != Protocol::None,
+        logo::LogoStyle::Auto => {
+            matches!(proto, Protocol::Kitty | Protocol::Iterm2 | Protocol::Sixel)
+        }
+    };
+    let mut effect = cfg.effect;
+    if image.is_none() && want_emblem {
+        if let Some(frame) = ascii_logo.and_then(|l| logo::emblem::render(l.name)) {
+            image = Some(image::ImageAsset {
+                kind: image::SourceKind::Static,
+                frames: vec![frame],
+                raw: Vec::new(),
+            });
+            ascii_logo = None;
+            // Out of the box the coin does one turn and hands the prompt back.
+            effect = effect.or(Some(image::Effect::Spin));
+            if !cfg.live && cfg.loops.is_none() && cfg.duration.is_none() {
+                cfg.loops = Some(1);
+            }
+        }
+    }
+    if let (Some(asset), Some(effect)) = (image.as_mut(), effect) {
+        image::effect::apply(asset, effect);
+    }
+
+    layout::run(cfg, image, ascii_logo, proto, term)
 }

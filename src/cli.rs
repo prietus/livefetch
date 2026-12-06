@@ -21,14 +21,24 @@ pub struct Args {
     #[arg(long)]
     pub no_animate: bool,
 
-    /// Live dashboard: stay open and refresh CPU / memory / swap / network metrics.
-    /// Without this flag, livefetch prints a snapshot and exits (like fastfetch).
+    /// Stay open and keep animating the image until Ctrl-C.
+    /// Without this flag, livefetch prints the first frame and exits (like fastfetch).
     #[arg(long)]
     pub live: bool,
 
-    /// Refresh interval for live metrics, in milliseconds (default 500).
-    #[arg(long, value_name = "MS")]
-    pub refresh: Option<u64>,
+    /// Play the animation N times, then leave the first frame and exit.
+    #[arg(long, value_name = "N")]
+    pub loops: Option<u32>,
+
+    /// Play the animation for this many seconds, then leave the first frame
+    /// and exit (e.g. `1.5`). Combined with `--loops`, whichever ends first wins.
+    #[arg(long, value_name = "SECS")]
+    pub duration: Option<f64>,
+
+    /// Colour of the title and labels: `auto` (default) takes it from the
+    /// image, `none` keeps the classic cyan, or give a `#RRGGBB`.
+    #[arg(long, value_name = "COLOR", value_parser = crate::image::Accent::parse)]
+    pub accent: Option<crate::image::Accent>,
 
     /// Path to a config file (JSON).
     #[arg(long)]
@@ -43,11 +53,23 @@ pub struct Args {
     #[arg(long)]
     pub list_modules: bool,
 
-    /// ASCII distro logo to use when no `--image` is provided.
+    /// Built-in distro logo to use when no `--image` is provided.
     /// `auto` (default) detects from /etc/os-release, `none` disables the fallback.
     /// Run `--list-logos` to see every built-in name.
     #[arg(long, value_name = "NAME")]
     pub logo: Option<String>,
+
+    /// Animate a still picture: `spin`, `pulse`, `float` or `none`. The
+    /// built-in image logo spins by default; a static `--image` stays still
+    /// unless an effect is given.
+    #[arg(long, value_enum)]
+    pub effect: Option<crate::image::Effect>,
+
+    /// Built-in logo to show when no `--image` is given: `auto` (default)
+    /// picks the image logo on terminals with graphics and ASCII art
+    /// elsewhere; `image` and `ascii` force one of them.
+    #[arg(long, value_enum)]
+    pub logo_style: Option<crate::logo::LogoStyle>,
 
     /// Print every built-in ASCII logo name and exit.
     #[arg(long)]
@@ -55,8 +77,13 @@ pub struct Args {
 
     /// Remove a solid background color from the image.
     /// Accepts: `none`, `auto` (sample image corners), `white`, `black`, or `#RRGGBB`.
-    #[arg(long)]
-    pub chroma: Option<String>,
+    #[arg(long, value_name = "COLOR", value_parser = crate::image::ChromaKey::parse)]
+    pub chroma: Option<crate::image::ChromaKey>,
+
+    /// Which matching pixels to remove: `edges` (default) only clears the
+    /// background connected to the image borders, `all` clears every match.
+    #[arg(long, value_enum)]
+    pub chroma_fill: Option<crate::image::ChromaFill>,
 
     /// Per-channel tolerance (0-255) when matching the chroma color.
     #[arg(long)]
@@ -68,6 +95,7 @@ pub enum ProtocolArg {
     Auto,
     Kitty,
     Iterm2,
+    Sixel,
     Ansi,
     None,
 }

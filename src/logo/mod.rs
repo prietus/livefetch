@@ -10,8 +10,32 @@
 // unrecognised distro falls back to the generic `tux` penguin.
 
 mod data;
+pub mod emblem;
 
 use data::*;
+
+/// What to show when the user gives no `--image`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum LogoStyle {
+    /// Image logo on terminals with real graphics (Kitty, iTerm2, sixel),
+    /// ASCII art everywhere else.
+    Auto,
+    /// Always the image logo (drawn with half-blocks if need be).
+    Image,
+    /// Always the ASCII art.
+    Ascii,
+}
+
+impl LogoStyle {
+    pub fn parse(s: &str) -> anyhow::Result<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "auto" => Ok(LogoStyle::Auto),
+            "image" => Ok(LogoStyle::Image),
+            "ascii" => Ok(LogoStyle::Ascii),
+            _ => Err(anyhow::anyhow!("logo style expects auto|image|ascii")),
+        }
+    }
+}
 
 pub struct Logo {
     pub name: &'static str,

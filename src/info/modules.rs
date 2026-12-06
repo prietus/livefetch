@@ -1,12 +1,6 @@
-use std::collections::VecDeque;
-use std::time::{Duration, Instant};
-
-use sysinfo::{Disks, Networks, System};
+use sysinfo::{Disks, System};
 
 use super::platform;
-
-const HIST_LEN: usize = 20;
-const BATTERY_TTL: Duration = Duration::from_secs(10);
 
 /// Catalog of every known module name and a one-line description, in the same
 /// order they appear in the default layout. Keep this in sync with the match
@@ -27,13 +21,12 @@ pub const ALL_MODULES: &[(&str, &str)] = &[
     ("de", "desktop environment"),
     ("wm", "window manager"),
     ("resolution", "active display resolution per connector"),
-    ("cpu", "CPU brand, cores, frequency, live usage % + sparkline"),
+    ("cpu", "CPU brand, cores, frequency"),
     ("cputemp", "CPU temperature from hwmon (Linux)"),
     ("gpu", "GPU model with kernel driver in brackets"),
     ("gpudriver", "GPU kernel driver (separate line)"),
     ("memory", "used/total RAM, percentage, bar"),
     ("swap", "used/total swap (hidden when no swap)"),
-    ("network", "rx/tx rates with sparklines (excludes loopback)"),
     ("disk", "per-mount used/total/percent"),
     ("localip", "primary IPv4 address + interface"),
     ("localip6", "primary IPv6 address + interface"),
@@ -83,174 +76,38 @@ impl InfoLine {
 }
 
 /// Per-collection cache so we don't refresh sysinfo for every module.
-///
-/// Holds the live state for the dashboard: ring buffers of recent samples so
-/// modules can render sparklines, plus the previous-tick timestamps needed to
-/// turn cumulative counters (network bytes) into per-second rates.
 pub struct Ctx {
     pub sys: System,
     pub disks: Disks,
-    pub networks: Networks,
-    pub cpu_hist: VecDeque<f32>,   // 0..=100
-    pub mem_hist: VecDeque<f32>,   // 0..=100
-    pub rx_hist: VecDeque<f64>,    // bytes/sec
-    pub tx_hist: VecDeque<f64>,    // bytes/sec
-    pub last_rx_bps: f64,
-    pub last_tx_bps: f64,
-    last_tick: Option<Instant>,
-    /// Cached `platform::battery()` result with the timestamp it was sampled.
-    /// `pmset -g batt` on macOS forks a subprocess that takes tens of ms;
-    /// refreshing it every tick (default 500ms) is wasted work for a value
-    /// that changes in minutes. TTL = [`BATTERY_TTL`].
-    battery_cache: Option<(Option<String>, Instant)>,
+    /// Draw the usage bar next to memory / swap (hidden in live mode).
+    pub bars: bool,
 }
 
 impl Ctx {
-    pub fn new() -> Self {
+    pub fn new(bars: bool) -> Self {
         let mut sys = System::new();
         sys.refresh_cpu_all();
         sys.refresh_memory();
         Ctx {
             sys,
             disks: Disks::new_with_refreshed_list(),
-            networks: Networks::new_with_refreshed_list(),
-            cpu_hist: VecDeque::with_capacity(HIST_LEN),
-            mem_hist: VecDeque::with_capacity(HIST_LEN),
-            rx_hist: VecDeque::with_capacity(HIST_LEN),
-            tx_hist: VecDeque::with_capacity(HIST_LEN),
-            last_rx_bps: 0.0,
-            last_tx_bps: 0.0,
-            last_tick: None,
-            battery_cache: None,
+            bars,
         }
     }
-
-    fn battery(&mut self) -> Option<String> {
-        let now = Instant::now();
-        let fresh = self
-            .battery_cache
-            .as_ref()
-            .is_some_and(|(_, t)| now.duration_since(*t) < BATTERY_TTL);
-        if !fresh {
-            self.battery_cache = Some((platform::battery(), now));
-        }
-        self.battery_cache.as_ref().and_then(|(v, _)| v.clone())
-    }
-
-    /// Refresh sysinfo and push a fresh sample into each history ring.
-    /// Called once per live-refresh tick from the layout loop.
-    pub fn tick(&mut self) {
-        self.sys.refresh_cpu_usage();
-        self.sys.refresh_memory();
-        self.networks.refresh();
-
-        let cpus = self.sys.cpus();
-        let cpu_pct = if cpus.is_empty() {
-            0.0
-        } else {
-            cpus.iter().map(|c| c.cpu_usage()).sum::<f32>() / cpus.len() as f32
-        };
-        push_capped(&mut self.cpu_hist, cpu_pct);
-
-        let total = self.sys.total_memory() as f32;
-        let used = self.sys.used_memory() as f32;
-        let mem_pct = if total > 0.0 { used / total * 100.0 } else { 0.0 };
-        push_capped(&mut self.mem_hist, mem_pct);
-
-        // Skip loopback so something like `curl localhost` doesn't dominate
-        // the visible rate. Linux uses `lo`, macOS uses `lo0`, BSDs sometimes
-        // have multiple (`lo1`…), so match the prefix.
-        let (rx_bytes, tx_bytes) = self
-            .networks
-            .iter()
-            .filter(|(name, _)| !is_loopback(name))
-            .fold((0u64, 0u64), |(r, t), (_, d)| (r + d.received(), t + d.transmitted()));
-        let now = Instant::now();
-        let elapsed = self
-            .last_tick
-            .map(|t| now.duration_since(t).as_secs_f64())
-            .unwrap_or(0.0);
-        self.last_tick = Some(now);
-        let (rx_bps, tx_bps) = if elapsed > 0.0 {
-            (rx_bytes as f64 / elapsed, tx_bytes as f64 / elapsed)
-        } else {
-            (0.0, 0.0)
-        };
-        self.last_rx_bps = rx_bps;
-        self.last_tx_bps = tx_bps;
-        push_capped(&mut self.rx_hist, rx_bps);
-        push_capped(&mut self.tx_hist, tx_bps);
-    }
 }
 
-fn is_loopback(name: &str) -> bool {
-    // Match `lo` or `lo<digits>` — covers Linux (`lo`), macOS/BSD (`lo0`,
-    // `lo1`…) without false-matching real interfaces like `loopnet0`.
-    name == "lo"
-        || name
-            .strip_prefix("lo")
-            .is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()))
-}
-
-fn push_capped<T>(buf: &mut VecDeque<T>, v: T) {
-    if buf.len() == HIST_LEN {
-        buf.pop_front();
-    }
-    buf.push_back(v);
-}
-
-fn sparkline<I, F>(values: I, to_f32: F, max: Option<f32>) -> String
-where
-    I: IntoIterator<Item = f32> + Clone,
-    F: Fn(f32) -> f32,
-{
-    const BARS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
-    let vals: Vec<f32> = values.into_iter().map(&to_f32).collect();
-    if vals.is_empty() {
+/// A leading space plus a 10-cell usage bar, or nothing when bars are off.
+fn bar(ctx: &Ctx, pct: f32) -> String {
+    if !ctx.bars {
         return String::new();
     }
-    let cap = max.unwrap_or_else(|| vals.iter().cloned().fold(0.0_f32, f32::max));
-    if cap <= 0.0 {
-        return BARS[0].to_string().repeat(vals.len());
-    }
-    vals.iter()
-        .map(|v| {
-            let n = (v / cap * 7.0).round().clamp(0.0, 7.0) as usize;
-            BARS[n]
-        })
-        .collect()
-}
-
-fn spark_f32(values: &VecDeque<f32>, max: Option<f32>) -> String {
-    sparkline(values.iter().copied(), |v| v, max)
-}
-
-fn spark_f64(values: &VecDeque<f64>) -> String {
-    sparkline(values.iter().map(|v| *v as f32), |v| v, None)
-}
-
-fn bar(pct: f32, width: usize) -> String {
+    let width = 10;
     let filled = ((pct / 100.0 * width as f32).round() as usize).min(width);
-    let mut s = String::with_capacity(width);
+    let mut s = String::from(" ");
     for i in 0..width {
         s.push(if i < filled { '█' } else { '░' });
     }
     s
-}
-
-fn fmt_rate(bps: f64) -> String {
-    const UNITS: &[&str] = &["B/s", "KB/s", "MB/s", "GB/s"];
-    let mut v = bps;
-    let mut i = 0;
-    while v >= 1024.0 && i < UNITS.len() - 1 {
-        v /= 1024.0;
-        i += 1;
-    }
-    if i == 0 || v >= 100.0 {
-        format!("{:>4.0} {}", v, UNITS[i])
-    } else {
-        format!("{:>4.1} {}", v, UNITS[i])
-    }
 }
 
 pub fn render(name: &str, ctx: &mut Ctx) -> Option<Vec<InfoLine>> {
@@ -300,9 +157,8 @@ pub fn render(name: &str, ctx: &mut Ctx) -> Option<Vec<InfoLine>> {
             Some(s) => vec![InfoLine::field("Swap", s)],
             None => vec![],
         },
-        "network" => network_lines(ctx),
         "disk" => disk_lines(&ctx.disks),
-        "battery" => match ctx.battery() {
+        "battery" => match platform::battery() {
             Some(b) => vec![InfoLine::field("Battery", b)],
             None => vec![],
         },
@@ -363,19 +219,10 @@ fn cpu_line(ctx: &Ctx) -> String {
     let brand = cpu.map(|c| c.brand().to_string()).unwrap_or_else(|| "Unknown".into());
     let count = ctx.sys.cpus().len();
     let freq = cpu.map(|c| c.frequency()).unwrap_or(0);
-    let base = if freq > 0 {
+    if freq > 0 {
         format!("{} ({} cores @ {:.2} GHz)", brand.trim(), count, freq as f32 / 1000.0)
     } else {
         format!("{} ({} cores)", brand.trim(), count)
-    };
-    match ctx.cpu_hist.back() {
-        Some(&pct) => format!(
-            "{} · {:>4.1}% {}",
-            base,
-            pct,
-            spark_f32(&ctx.cpu_hist, Some(100.0))
-        ),
-        None => base,
     }
 }
 
@@ -388,11 +235,11 @@ fn memory_line(ctx: &Ctx) -> String {
         0.0
     };
     format!(
-        "{} / {} ({:>2.0}%) {}",
+        "{} / {} ({:>2.0}%){}",
         fmt_bytes(used),
         fmt_bytes(total),
         pct,
-        bar(pct, 10)
+        bar(ctx, pct)
     )
 }
 
@@ -404,21 +251,12 @@ fn swap_line(ctx: &Ctx) -> Option<String> {
     let used = ctx.sys.used_swap();
     let pct = (used as f64 / total as f64 * 100.0) as f32;
     Some(format!(
-        "{} / {} ({:>2.0}%) {}",
+        "{} / {} ({:>2.0}%){}",
         fmt_bytes(used),
         fmt_bytes(total),
         pct,
-        bar(pct, 10)
+        bar(ctx, pct)
     ))
-}
-
-fn network_lines(ctx: &Ctx) -> Vec<InfoLine> {
-    let down = format!("{} {}", fmt_rate(ctx.last_rx_bps), spark_f64(&ctx.rx_hist));
-    let up = format!("{} {}", fmt_rate(ctx.last_tx_bps), spark_f64(&ctx.tx_hist));
-    vec![
-        InfoLine::field("Net ↓", down),
-        InfoLine::field("Net ↑", up),
-    ]
 }
 
 fn disk_lines(disks: &Disks) -> Vec<InfoLine> {

@@ -31,3 +31,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+
+================================================================================
+font-logos — https://github.com/lukas-w/font-logos
+================================================================================
+
+The alpha masks in assets/emblems/ (except windows.png, which is drawn by hand)
+are rasterised from glyphs of the font-logos icon font, as shipped in Symbols
+Nerd Font. font-logos is released into the public domain under the Unlicense
+(https://unlicense.org). The logos themselves are trademarks of their
+respective owners and are used here only to identify the corresponding
+operating system or distribution.

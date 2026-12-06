@@ -79,7 +79,9 @@ fn prepare(frame: &Frame, max_w_px: u32, max_h_px: u32) -> PreparedFrame {
     let src: RgbaImage = ImageBuffer::from_raw(frame.width, frame.height, frame.rgba.clone())
         .expect("rgba buffer matches dimensions");
     let aspect = frame.width as f32 / frame.height as f32;
-    let mut new_w = max_w_px;
+    // Never upscale here: the terminal stretches the placement to `cols`
+    // itself, so bigger pixels would only mean more data to upload.
+    let mut new_w = max_w_px.min(frame.width);
     let mut new_h = (new_w as f32 / aspect).round() as u32;
     if new_h > max_h_px {
         new_h = max_h_px;

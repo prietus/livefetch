@@ -2,8 +2,8 @@
 
 A fastfetch-style system info tool, with two twists the others don't have:
 
-1. **Animated logos** — GIF / WebP / PNG / JPG, rendered with Kitty graphics, iTerm2 inline images, or a half-block ANSI fallback. Falls back to a built-in ASCII distro logo (auto-detected from `/etc/os-release`) when no image is given.
-2. **Optional live dashboard** — pass `--live` and it stays open, refreshing CPU / memory / swap / network every 500 ms with Unicode sparklines and bars. Without it, behaves like fastfetch: print and exit.
+1. **Animated logos** — GIF / WebP / PNG / JPG, rendered with Kitty graphics, iTerm2 inline images, sixel, or a half-block ANSI fallback. With no image given it shows a built-in logo of your distro (auto-detected from `/etc/os-release`): a coin that spins once on terminals with graphics, ASCII art elsewhere.
+2. **Optional live mode** — pass `--live` and it stays open, animating the logo until Ctrl-C. Without it, behaves like fastfetch: print the first frame and exit.
 
 ![livefetch](docs/demo.gif)
 
@@ -39,17 +39,22 @@ Requires a recent Rust toolchain (2021 edition).
 # Snapshot mode (default): print info + first frame and exit (good for .zshrc)
 livefetch --image ~/Pictures/tux.gif
 
-# Live dashboard: refreshes metrics + animates the image until Ctrl-C
+# Live mode: keeps animating the image until Ctrl-C
 livefetch --image ~/Pictures/tux.gif --live
 
-# Custom refresh interval
-livefetch --refresh 1000
+# Play the animation once (or for a fixed time), then hand the prompt back —
+# the animated version of "print and exit", made for .zshrc
+livefetch --image ~/Pictures/tux.gif --loops 1
+livefetch --image ~/Pictures/tux.gif --duration 1.5
+
+# Title and labels take the logo's dominant colour by default; override it
+livefetch --image ~/Pictures/tux.gif --accent '#ff8800'   # or `none` for cyan
 
 # Pick the image protocol explicitly
-livefetch --protocol kitty   # or iterm2, ansi, none
+livefetch --protocol kitty   # or iterm2, sixel, ansi, none
 
 # Custom module list
-livefetch --modules os,kernel,cpu,memory,network
+livefetch --modules os,kernel,cpu,memory,disk
 
 # List every available module
 livefetch --list-modules
@@ -58,8 +63,24 @@ livefetch --list-modules
 livefetch --logo arch
 livefetch --list-logos
 
-# Strip a solid background from the logo (handy for transparent-looking gifs)
+# No flags: the built-in logo of your distro. On Kitty / iTerm2 / sixel
+# terminals it is a brand-coloured coin that spins once and hands the prompt
+# back; elsewhere it is the ASCII art.
+livefetch
+livefetch --logo debian --live          # another distro, spinning until Ctrl-C
+livefetch --effect pulse --loops 2      # a different animation
+livefetch --effect none                 # still coin, exits immediately
+livefetch --logo-style ascii            # always the ASCII art
+
+# Effects also bring any still picture to life: spin, pulse or float
+livefetch --image ~/Pictures/avatar.png --effect float --live
+
+# Strip a solid background from the logo (handy for transparent-looking gifs).
+# Only the background connected to the image borders is removed, so details of
+# the same colour inside the logo survive.
 livefetch --image logo.gif --chroma auto
+# ...or remove that colour everywhere, holes included
+livefetch --image logo.gif --chroma auto --chroma-fill all
 livefetch --image logo.gif --chroma '#ffffff' --chroma-tolerance 32
 ```
 
@@ -68,16 +89,21 @@ livefetch --image logo.gif --chroma '#ffffff' --chroma-tolerance 32
 | Flag | Description |
 | --- | --- |
 | `--image <PATH>` | Image to display (gif / webp / png / jpg). |
-| `--protocol <auto\|kitty\|iterm2\|ansi\|none>` | Force a specific image protocol. |
+| `--protocol <auto\|kitty\|iterm2\|sixel\|ansi\|none>` | Force a specific image protocol. |
 | `--image-cols <N>` | Columns reserved for the image (default 34). |
 | `--no-animate` | Render only the first frame. |
-| `--live` | Live dashboard — stay open and refresh metrics until Ctrl-C. |
-| `--refresh <MS>` | Live metrics refresh interval, milliseconds (default 500, min 50). |
+| `--live` | Stay open and keep animating the image until Ctrl-C. |
+| `--loops <N>` | Play the animation N times, then rest on the first frame and exit. |
+| `--duration <SECS>` | Play the animation for this long (decimals allowed), then rest on the first frame and exit. With `--loops`, whichever ends first wins. |
+| `--accent <auto\|none\|#RRGGBB>` | Colour of the title and labels. `auto` (default) uses the image's dominant colour; `none` keeps the classic cyan. |
 | `--modules <a,b,c>` | Override the module list. |
 | `--list-modules` | Print every available module + description. |
-| `--logo <NAME>` | ASCII distro logo when no `--image` is given. `auto` (default), `none`, or any name from `--list-logos`. |
+| `--logo <NAME>` | Built-in distro logo when no `--image` is given. `auto` (default), `none`, or any name from `--list-logos`. |
+| `--effect <spin\|pulse\|float\|none>` | Animation for a still picture. The built-in image logo uses `spin` by default (one loop, unless `--loops`, `--duration` or `--live` say otherwise). A static `--image` stays still unless an effect is given, and then needs `--loops`, `--duration` or `--live` to play. Already-animated images are left as they are. |
+| `--logo-style <auto\|image\|ascii>` | Built-in logo when no `--image` is given. `auto` (default): image logo on Kitty / iTerm2 / sixel, ASCII art elsewhere. |
 | `--list-logos` | Print every built-in ASCII logo name. |
 | `--chroma <auto\|#RRGGBB\|none>` | Remove a solid background colour from the image. |
+| `--chroma-fill <edges\|all>` | `edges` (default) removes only the background connected to the image borders; `all` removes every matching pixel. |
 | `--chroma-tolerance <0-255>` | Per-channel tolerance when matching the chroma colour. |
 | `--config <PATH>` | Path to a JSON config (default `~/.config/livefetch/config.json`). |
 
@@ -92,11 +118,15 @@ livefetch --image logo.gif --chroma '#ffffff' --chroma-tolerance 32
   "image_cols": 34,
   "animate": true,
   "live": false,
-  "refresh_ms": 500,
-  "modules": ["title", "separator", "os", "kernel", "cpu", "memory", "network", "colors"],
+  "loops": 1,
+  "accent": "auto",
+  "modules": ["title", "separator", "os", "kernel", "cpu", "memory", "disk", "colors"],
   "chroma": "auto",
+  "chroma_fill": "edges",
   "chroma_tolerance": 24,
-  "logo": "auto"
+  "logo": "auto",
+  "effect": "spin",
+  "logo_style": "auto"
 }
 ```
 
@@ -108,13 +138,12 @@ Run `livefetch --list-modules` for the full set. A quick summary:
 
 - **Identity**: `title`, `separator`, `os`, `host`, `kernel`, `init`, `uptime`, `loadavg`, `packages`
 - **Session**: `shell`, `terminal`, `session`, `de`, `wm`, `resolution`
-- **Live metrics**: `cpu`, `cputemp`, `memory`, `swap`, `network`, `disk`
+- **Hardware**: `cpu`, `cputemp`, `memory`, `swap`, `disk`
 - **Network**: `localip`, `localip6`
 - **Misc**: `audio`, `theme`, `battery`, `locale`, `gpu`, `gpudriver`
 - **Layout**: `break`, `colors`
 
-Static modules (OS, packages, GPU…) are computed once and cached; only the
-live ones (`cpu`, `memory`, `swap`, `network`, …) recompute on each tick.
+Every module is computed once at startup; `--live` only animates the logo.
 
 ## Platform support
 
@@ -128,14 +157,15 @@ Terminal protocols:
 
 - **Kitty** — Kitty, Ghostty (auto-detected).
 - **iTerm2 inline images** — iTerm2, WezTerm.
-- **ANSI half-blocks** — fallback for anything else (xterm, Alacritty, tmux, terminals without graphics).
+- **Sixel** — foot, xterm (`-ti vt340`), mlterm, Windows Terminal… auto-detected from the terminal's device attributes.
+- **ANSI half-blocks** — fallback for anything else (Alacritty, tmux, terminals without graphics).
 
 ## Why not fastfetch / neofetch?
 
 - They don't animate logos.
-- They have no live mode.
+- They can't keep an animated logo running.
 
-`livefetch` works as a drop-in replacement (print and exit, drop into your `.zshrc`), but pass `--live` and it turns into a small dashboard — CPU / RAM / network sparklines next to your animated logo — until you Ctrl-C.
+`livefetch` works as a drop-in replacement (print and exit, drop into your `.zshrc`), but pass `--live` and the logo keeps animating next to your system info until you Ctrl-C.
 
 ## Releases
 
@@ -152,4 +182,6 @@ git push origin v0.1.0
 
 [MIT](LICENSE). Bundled ASCII distro logos are adapted from
 [neofetch](https://github.com/dylanaraps/neofetch) (also MIT) — full notice in
-[THIRD-PARTY-LICENSES](THIRD-PARTY-LICENSES).
+[THIRD-PARTY-LICENSES](THIRD-PARTY-LICENSES). The built-in image logos are
+rasterised from [font-logos](https://github.com/lukas-w/font-logos) (Unlicense).
+Distro and OS logos are trademarks of their respective owners.

@@ -1,6 +1,7 @@
 mod ansi;
 mod iterm2;
 mod kitty;
+mod sixel;
 
 use std::io::Write;
 use std::time::Duration;
@@ -34,6 +35,7 @@ pub fn build(
     match proto {
         Protocol::Kitty => Box::new(kitty::KittyRenderer::new(asset, area_cells, cell)),
         Protocol::Iterm2 => Box::new(iterm2::Iterm2Renderer::new(asset, area_cells)),
+        Protocol::Sixel => Box::new(sixel::SixelRenderer::new(asset, area_cells, cell)),
         Protocol::Ansi | Protocol::None => {
             Box::new(ansi::AnsiRenderer::new(asset, area_cells, cell))
         }

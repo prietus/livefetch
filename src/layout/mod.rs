@@ -5,25 +5,21 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 
 use crate::config::Config;
-use crate::image::ImageAsset;
+use crate::image::{accent, Accent, ImageAsset};
 use crate::info::{self, InfoLine, LineKind};
 use crate::logo::Logo;
-use crate::terminal::{self, cell_pixel_size, renderers, Protocol};
+use crate::terminal::{self, renderers, Protocol};
 
 pub fn run(
     cfg: Config,
     image: Option<ImageAsset>,
     ascii_logo: Option<&'static Logo>,
     proto: Protocol,
+    cell: terminal::CellSize,
 ) -> Result<()> {
-    let cell = cell_pixel_size();
 
-    // Cache the static modules and take a first sysinfo sample so the initial
-    // paint already shows real values (CPU% will be zero on the very first
-    // tick — that's a sysinfo property — but the live loop fills it in).
-    let mut builder = info::Builder::new(cfg.clone());
-    builder.tick();
-    let info_lines = format_info(&builder.render());
+    let accent = accent_sgr(cfg.accent, image.as_ref());
+    let info_lines = format_info(&info::collect(&cfg), &accent);
     let info_rows = info_lines.len() as u16;
 
     let image_cols = if image.is_some() && proto != Protocol::None {
@@ -76,59 +72,43 @@ pub fn run(
         if image_cols > 0 {
             let delay = r.render_frame(&mut stdout, 0)?;
             stdout.flush()?;
-            if cfg.live && cfg.animate && r.frame_count() > 1 {
+            let play = cfg.live || cfg.loops.is_some() || cfg.duration.is_some();
+            if play && cfg.animate && r.frame_count() > 1 && cfg.loops != Some(0) {
                 next_frame_at = Some(Instant::now() + delay);
             }
         }
     }
 
-    if cfg.live {
-        let refresh = Duration::from_millis(cfg.refresh_ms);
-        let mut next_info_at = Instant::now() + refresh;
-
-        loop {
-            if stop_requested() {
-                break;
-            }
-            let now = Instant::now();
-
-            if let Some(deadline) = next_frame_at {
-                if now >= deadline {
-                    if let Some(r) = renderer.as_mut() {
-                        let total = r.frame_count();
-                        frame_idx = (frame_idx + 1) % total.max(1);
-                        let delay = r.render_frame(&mut stdout, frame_idx)?;
-                        next_frame_at = Some(Instant::now() + delay);
-                    }
-                }
-            }
-
-            if now >= next_info_at {
-                builder.tick();
-                let lines = format_info(&builder.render());
-                paint_info(&mut stdout, &lines, info_col, info_rows)?;
-                next_info_at = Instant::now() + refresh;
-            }
-
-            stdout.flush()?;
-
-            // Wake at the earlier of the two deadlines, capped at a 50ms
-            // heartbeat so the stop flag is checked often. std::thread::sleep
-            // retries on EINTR internally, so SIGINT/SIGTERM are not handled
-            // until the cap elapses — 50ms is fast enough that the user
-            // doesn't notice.
-            let now = Instant::now();
-            let next = match next_frame_at {
-                Some(f) => f.min(next_info_at),
-                None => next_info_at,
-            };
-            let wait = next
-                .saturating_duration_since(now)
-                .min(Duration::from_millis(50));
-            if !wait.is_zero() {
-                std::thread::sleep(wait);
-            }
+    // Animate until Ctrl-C, or until `--loops` / `--duration` runs out. The
+    // info column is painted once and never refreshed.
+    // Sleep in slices of at most 50ms so the stop flag is checked often
+    // (std::thread::sleep retries on EINTR, so signals don't cut it short).
+    let started = Instant::now();
+    let mut loops_done = 0u32;
+    while let Some(deadline) = next_frame_at {
+        if stop_requested() {
+            break;
         }
+        let Some(r) = renderer.as_mut() else { break };
+        let now = Instant::now();
+        let timed_out = cfg.duration.is_some_and(|d| now.duration_since(started) >= d);
+        if now < deadline && !timed_out {
+            std::thread::sleep((deadline - now).min(Duration::from_millis(50)));
+            continue;
+        }
+        frame_idx = (frame_idx + 1) % r.frame_count().max(1);
+        if frame_idx == 0 {
+            loops_done += 1;
+        }
+        if timed_out || cfg.loops.is_some_and(|n| loops_done >= n) {
+            // Come to rest on the first frame.
+            r.render_frame(&mut stdout, 0)?;
+            stdout.flush()?;
+            break;
+        }
+        let delay = r.render_frame(&mut stdout, frame_idx)?;
+        stdout.flush()?;
+        next_frame_at = Some(Instant::now() + delay);
     }
 
     if let Some(r) = renderer.as_mut() {
@@ -223,14 +203,38 @@ fn paint_logo<W: Write>(out: &mut W, logo: &Logo) -> Result<()> {
     Ok(())
 }
 
-fn format_info(info: &[InfoLine]) -> Vec<String> {
+/// SGR sequence (bold + colour) for the title and labels.
+fn accent_sgr(accent: Accent, image: Option<&ImageAsset>) -> String {
+    let rgb = match accent {
+        Accent::Default => None,
+        Accent::Color(r, g, b) => Some((r, g, b)),
+        Accent::Auto => image
+            .and_then(|a| accent::dominant(&a.frames[0]))
+            .map(accent::legible),
+    };
+    let Some((r, g, b)) = rgb else {
+        return "\x1b[1;36m".to_string();
+    };
+    let truecolor = std::env::var("COLORTERM")
+        .map(|v| v == "truecolor" || v == "24bit")
+        .unwrap_or(false);
+    if truecolor {
+        format!("\x1b[1;38;2;{r};{g};{b}m")
+    } else {
+        // Nearest entry of the 6x6x6 colour cube (indices 16..=231).
+        let q = |v: u8| (v as u16 * 5 + 127) / 255;
+        format!("\x1b[1;38;5;{}m", 16 + 36 * q(r) + 6 * q(g) + q(b))
+    }
+}
+
+fn format_info(info: &[InfoLine], accent: &str) -> Vec<String> {
     let mut out = Vec::new();
     for line in info {
         match &line.kind {
-            LineKind::Title(s) => out.push(format!("\x1b[1;36m{s}\x1b[0m")),
+            LineKind::Title(s) => out.push(format!("{accent}{s}\x1b[0m")),
             LineKind::Separator(n) => out.push(format!("\x1b[2m{}\x1b[0m", "─".repeat(*n))),
             LineKind::Field { label, value } => {
-                out.push(format!("\x1b[1;36m{label}\x1b[0m: {value}"));
+                out.push(format!("{accent}{label}\x1b[0m: {value}"));
             }
             LineKind::Break => out.push(String::new()),
             LineKind::Colors => {
