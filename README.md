@@ -53,6 +53,10 @@ livefetch --image ~/Pictures/tux.gif --accent '#ff8800'   # or `none` for cyan
 # Pick the image protocol explicitly
 livefetch --protocol kitty   # or iterm2, sixel, ansi, none
 
+# More or less system info
+livefetch --detail minimal   # OS, kernel, uptime, shell, CPU, memory
+livefetch --detail full      # every module (normal is the default)
+
 # Custom module list
 livefetch --modules os,kernel,cpu,memory,disk
 
@@ -96,7 +100,8 @@ livefetch --image logo.gif --chroma '#ffffff' --chroma-tolerance 32
 | `--loops <N>` | Play the animation N times, then rest on the first frame and exit. |
 | `--duration <SECS>` | Play the animation for this long (decimals allowed), then rest on the first frame and exit. With `--loops`, whichever ends first wins. |
 | `--accent <auto\|none\|#RRGGBB>` | Colour of the title and labels. `auto` (default) uses the image's dominant colour; `none` keeps the classic cyan. |
-| `--modules <a,b,c>` | Override the module list. |
+| `-d`, `--detail <minimal\|normal\|full>` | How much system info to show (default `normal`). |
+| `--modules <a,b,c>` | Override the module list (wins over `--detail`). |
 | `--list-modules` | Print every available module + description. |
 | `--logo <NAME>` | Built-in distro logo when no `--image` is given. `auto` (default), `none`, or any name from `--list-logos`. |
 | `--effect <spin\|pulse\|float\|none>` | Animation for a still picture. The built-in image logo uses `spin` by default (one loop, unless `--loops`, `--duration` or `--live` say otherwise). A static `--image` stays still unless an effect is given, and then needs `--loops`, `--duration` or `--live` to play. Already-animated images are left as they are. |
@@ -120,6 +125,7 @@ livefetch --image logo.gif --chroma '#ffffff' --chroma-tolerance 32
   "live": false,
   "loops": 1,
   "accent": "auto",
+  "detail": "normal",
   "modules": ["title", "separator", "os", "kernel", "cpu", "memory", "disk", "colors"],
   "chroma": "auto",
   "chroma_fill": "edges",

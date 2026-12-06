@@ -44,6 +44,11 @@ pub struct Args {
     #[arg(long)]
     pub config: Option<PathBuf>,
 
+    /// How much system info to show: `minimal`, `normal` (default) or `full`.
+    /// An explicit `--modules` list wins over this.
+    #[arg(short, long, value_enum)]
+    pub detail: Option<crate::info::Detail>,
+
     /// Override the module list, comma separated (e.g. os,kernel,cpu,memory).
     /// Run with `--list-modules` to see every available name.
     #[arg(long, value_delimiter = ',')]

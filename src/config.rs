@@ -6,6 +6,7 @@ use anyhow::{Context, Result};
 use serde::Deserialize;
 
 use crate::cli::{Args, ProtocolArg};
+use crate::info::Detail;
 use crate::logo::LogoStyle;
 use crate::image::{Accent, ChromaFill, ChromaKey, Effect};
 
@@ -63,6 +64,7 @@ struct FileConfig {
     loops: Option<u32>,
     duration: Option<f64>,
     accent: Option<String>,
+    detail: Option<String>,
     modules: Option<Vec<String>>,
     chroma: Option<String>,
     chroma_fill: Option<String>,
@@ -120,6 +122,13 @@ pub fn load(path: Option<&Path>) -> Result<Config> {
         .transpose()?
         .unwrap_or(LogoStyle::Auto);
 
+    let detail = file_cfg
+        .detail
+        .as_deref()
+        .map(Detail::parse)
+        .transpose()?
+        .unwrap_or(Detail::Normal);
+
     Ok(Config {
         image_path: file_cfg.image,
         protocol,
@@ -129,7 +138,7 @@ pub fn load(path: Option<&Path>) -> Result<Config> {
         loops: file_cfg.loops,
         duration: file_cfg.duration.and_then(secs),
         accent,
-        modules: file_cfg.modules.unwrap_or_else(default_modules),
+        modules: file_cfg.modules.unwrap_or_else(|| detail.modules()),
         chroma,
         chroma_fill,
         chroma_tolerance: file_cfg.chroma_tolerance.unwrap_or(24),
@@ -167,6 +176,8 @@ impl Config {
         }
         if let Some(m) = &args.modules {
             self.modules = m.clone();
+        } else if let Some(d) = args.detail {
+            self.modules = d.modules();
         }
         if let Some(c) = args.chroma {
             self.chroma = c;
@@ -207,17 +218,4 @@ fn resolve_config_path(explicit: Option<&Path>) -> Option<PathBuf> {
             .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
     };
     base.map(|b| b.join("livefetch").join("config.json"))
-}
-
-fn default_modules() -> Vec<String> {
-    [
-        "title", "separator", "os", "host", "kernel", "init", "uptime", "loadavg", "packages",
-        "shell", "terminal", "session", "de", "wm", "resolution", "cpu", "cputemp", "gpu",
-        "gpudriver", "memory", "swap", "disk", "localip", "localip6", "audio", "theme",
-        "battery",
-        "locale", "break", "colors",
-    ]
-    .iter()
-    .map(|s| s.to_string())
-    .collect()
 }
