@@ -18,7 +18,6 @@ The tour above is [`docs/demo.sh`](docs/demo.sh); run it to see the same thing i
 ### Arch Linux (AUR)
 
 ```sh
-yay -S livefetch-bin    # prebuilt binary from the latest GitHub release
 yay -S livefetch-git    # builds from master
 ```
 
