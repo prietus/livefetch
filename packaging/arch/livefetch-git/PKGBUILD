@@ -1,7 +1,7 @@
 # Maintainer: Carlos Prieto <prietus@live.com>
 
 pkgname=livefetch-git
-pkgver=0.1.0.r0.g0000000
+pkgver=0.2.0.r0.g40c264a
 pkgrel=1
 pkgdesc="Fastfetch-style system info with animated logos (kitty, iTerm2, sixel)"
 arch=('x86_64' 'aarch64')
