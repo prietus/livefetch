@@ -12,7 +12,7 @@ use anyhow::Result;
 use crate::image::ImageAsset;
 use crate::terminal::{CellSize, Protocol};
 
-pub use ascii_logo::AsciiLogoRenderer;
+pub use ascii_logo::{AsciiEffect, AsciiLogoRenderer};
 
 /// A renderer paints one frame of an animation.
 ///
@@ -23,6 +23,13 @@ pub trait Renderer {
     fn render_frame(&mut self, out: &mut dyn Write, frame_idx: usize) -> Result<Duration>;
 
     fn frame_count(&self) -> usize;
+
+    /// Paint the picture at rest: what is shown when nothing is playing and
+    /// what a bounded animation ends on. The first frame, unless a renderer
+    /// knows better.
+    fn render_rest(&mut self, out: &mut dyn Write) -> Result<()> {
+        self.render_frame(out, 0).map(|_| ())
+    }
 
     fn finish(&mut self, _out: &mut dyn Write) -> Result<()> {
         Ok(())

@@ -21,8 +21,7 @@ pub struct Args {
     #[arg(long)]
     pub no_animate: bool,
 
-    /// Stay open and keep animating the image until Ctrl-C.
-    /// Without this flag, livefetch prints the first frame and exits (like fastfetch).
+    /// Stay open and keep animating the logo until Ctrl-C or a key press.
     #[arg(long)]
     pub live: bool,
 
@@ -64,13 +63,22 @@ pub struct Args {
     #[arg(long, value_name = "NAME")]
     pub logo: Option<String>,
 
-    /// Animate a still picture: `spin`, `pulse`, `float` or `none`. Plays one
-    /// loop unless `--loops`, `--duration` or `--live` say otherwise. The
-    /// built-in image logo spins by default; a static `--image` spins when
-    /// one of those three flags is given. The ASCII logo has a single
-    /// animation (a sweep of light), which `none` turns off.
+    /// Animate a still picture. Plays one loop unless `--loops`, `--duration`
+    /// or `--live` say otherwise. The built-in image logo spins by default; a
+    /// static `--image` spins when one of those three flags is given. The
+    /// ASCII logo knows `shine` (default), `rainbow` and `matrix`.
     #[arg(long, value_enum)]
     pub effect: Option<crate::image::Effect>,
+
+    /// Instead of printing to the terminal, save the output (logo animation
+    /// included) as a `.webp`, `.gif` or `.png` picture.
+    #[arg(long, value_name = "FILE")]
+    pub export: Option<PathBuf>,
+
+    /// Entrance of the system info: `cascade` (line by line) or `type`
+    /// (typed out). `none` (default) shows it all at once.
+    #[arg(long, value_enum)]
+    pub reveal: Option<crate::layout::Reveal>,
 
     /// Built-in logo to show when no `--image` is given: `auto` (default)
     /// picks the image logo on terminals with graphics and ASCII art

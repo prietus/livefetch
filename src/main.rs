@@ -1,5 +1,6 @@
 mod cli;
 mod config;
+mod export;
 mod image;
 mod info;
 mod layout;
@@ -21,55 +22,68 @@ fn main() -> Result<()> {
     }
 
     if args.list_logos {
-        for l in logo::ALL {
-            println!("  {}", l.name);
+        println!("  {:<12} image  ascii", "name");
+        for (name, image, ascii) in logo::catalogue() {
+            let mark = |yes: bool| if yes { "  x  " } else { "     " };
+            println!("  {name:<12} {}  {}", mark(image), mark(ascii));
+        }
+        if let Some(dir) = logo::user_dir() {
+            println!("\nYour own <name>.gif/.webp/.png/.jpg in {} take precedence.", dir.display());
         }
         return Ok(());
     }
 
     let mut cfg = config::load(args.config.as_deref())?.merge_cli(&args);
 
-    let term = terminal::cell_pixel_size();
+    let mut term = terminal::cell_pixel_size();
     let proto = terminal::detect_protocol(&cfg, &term);
+    if proto == terminal::Protocol::Sixel {
+        // Sixel pictures are sized in pixels, so the cell size must be right.
+        term = terminal::wait_until_settled(term);
+    }
 
-    let mut image = match cfg.image_path.as_deref() {
-        Some(path) => {
-            let mut asset = image::load(path)?;
-            image::chroma::apply(&mut asset, cfg.chroma, cfg.chroma_fill, cfg.chroma_tolerance);
-            Some(asset)
-        }
-        None => None,
-    };
-
-    let mut ascii_logo = if image.is_none() {
-        logo::lookup(&cfg.logo)
-    } else {
-        None
-    };
-
-    // No image of the user's own: show the built-in image logo (a spinning
-    // coin) rather than the ASCII one, which stays as the fallback for
-    // terminals without graphics and distros without an emblem.
     use terminal::Protocol;
-    let want_emblem = match cfg.logo_style {
-        logo::LogoStyle::Ascii => false,
-        logo::LogoStyle::Image => proto != Protocol::None,
-        logo::LogoStyle::Auto => {
-            matches!(proto, Protocol::Kitty | Protocol::Iterm2 | Protocol::Sixel)
-        }
+    let load = |path: &std::path::Path| -> Result<image::ImageAsset> {
+        let mut asset = image::load(path)?;
+        image::chroma::apply(&mut asset, cfg.chroma, cfg.chroma_fill, cfg.chroma_tolerance);
+        Ok(asset)
     };
-    if image.is_none() && want_emblem {
-        if let Some(frame) = ascii_logo.and_then(|l| logo::emblem::render(l.name)) {
-            image = Some(image::ImageAsset {
-                kind: image::SourceKind::Static,
-                frames: vec![frame],
-                raw: Vec::new(),
-            });
-            ascii_logo = None;
-            // Out of the box the coin spins.
-            cfg.effect = cfg.effect.or(Some(image::Effect::Spin));
+    let mut image = cfg.image_path.as_deref().map(load).transpose()?;
+
+    // No `--image`: fall back to a logo of the system. In order of preference,
+    // a picture from the user's logos folder, the built-in image logo (a
+    // spinning coin), and the ASCII art for terminals without graphics.
+    let names = logo::candidates(&cfg.logo);
+    // An exported picture can always hold a picture, whatever the terminal.
+    let exporting = args.export.is_some();
+    let graphics = matches!(proto, Protocol::Kitty | Protocol::Iterm2 | Protocol::Sixel);
+    let want_image_logo = match cfg.logo_style {
+        logo::LogoStyle::Ascii => false,
+        logo::LogoStyle::Image => exporting || proto != Protocol::None,
+        logo::LogoStyle::Auto => exporting || graphics,
+    };
+    if image.is_none() && want_image_logo {
+        image = match logo::user_file(&names) {
+            Some(path) => Some(load(&path)?),
+            None => names.iter().find_map(|n| logo::emblem::render(n)).map(|frame| {
+                image::ImageAsset {
+                    kind: image::SourceKind::Static,
+                    frames: vec![frame],
+                    raw: Vec::new(),
+                }
+            }),
+        };
+        if let Some(asset) = &image {
+            // Out of the box a logo plays once: a still one spins, an
+            // animated one runs through its own frames.
+            if asset.frames.len() == 1 {
+                cfg.effect = cfg.effect.or(Some(image::Effect::Spin));
+            } else if !cfg.live && cfg.loops.is_none() && cfg.duration.is_none() {
+                cfg.loops = Some(1);
+            }
         }
     }
+    let ascii_logo = if image.is_none() { logo::ascii_for(&names) } else { None };
 
     // Still pictures: asking for an effect and asking for playback imply each
     // other, so neither `--effect spin` nor `--live` alone leaves it frozen.
@@ -93,6 +107,10 @@ fn main() -> Result<()> {
         if !wants_play && std::io::stdout().is_tty() {
             cfg.loops = Some(1);
         }
+    }
+
+    if let Some(path) = &args.export {
+        return export::run(&cfg, image, ascii_logo, path);
     }
 
     layout::run(cfg, image, ascii_logo, proto, term)

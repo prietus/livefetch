@@ -3,7 +3,7 @@
 A fastfetch-style system info tool, with two twists the others don't have:
 
 1. **Animated logos** — GIF / WebP / PNG / JPG, rendered with Kitty graphics, iTerm2 inline images, sixel, or a half-block ANSI fallback. With no image given it shows a built-in logo of your distro (auto-detected from `/etc/os-release`): a coin that spins once on terminals with graphics, ASCII art elsewhere.
-2. **Optional live mode** — pass `--live` and it stays open, animating the logo until Ctrl-C. Without it, behaves like fastfetch: print the first frame and exit.
+2. **Optional live mode** — pass `--live` and it stays open, animating the logo until Ctrl-C or a key press. Without it, the logo plays once and you get your prompt back; any key cuts the animation short and is passed on to the shell, so you can start typing right away.
 
 ![livefetch on Linux: the Arch coin spinning in foot](docs/demo-linux.webp)
 
@@ -65,7 +65,7 @@ livefetch --modules os,kernel,cpu,memory,disk
 # List every available module
 livefetch --list-modules
 
-# Force a specific ASCII distro logo (auto-detected by default; `none` disables it)
+# Force a specific distro logo (auto-detected by default; `none` disables it)
 livefetch --logo arch
 livefetch --list-logos
 
@@ -74,11 +74,25 @@ livefetch --list-logos
 # back; elsewhere it is the ASCII art.
 livefetch
 livefetch --logo debian --live          # another distro, spinning until Ctrl-C
-livefetch --effect pulse --loops 2      # a different animation
+livefetch --effect flip --loops 2       # a different animation: flip, pulse,
+                                        # float, glitch, rainbow, shine
 livefetch --effect none                 # still coin, exits immediately
 livefetch --logo-style ascii            # always the ASCII art
 # The ASCII art is animated too: a band of light sweeps across it once
 # (again and again with --live). `--effect none` keeps it plain.
+livefetch --logo-style ascii --effect rainbow --live
+livefetch --logo-style ascii --effect matrix    # characters rain into place
+
+# Your own logos: drop <name>.gif / .webp / .png / .jpg in
+# ~/.config/livefetch/logos/ (e.g. arch.gif) and it replaces the built-in one
+# for that distro.
+
+# Let the system info make an entrance while the logo plays
+livefetch --reveal type                 # or `cascade`
+
+# Save the whole thing as a picture instead of printing it (no screen
+# recorder needed): animated .webp / .gif, or a still .png
+livefetch --export demo.webp
 
 # Effects also bring any still picture to life: spin, pulse or float
 livefetch --image ~/Pictures/avatar.png --effect float   # one loop, then exit
@@ -101,17 +115,19 @@ livefetch --image logo.gif --chroma '#ffffff' --chroma-tolerance 32
 | `--protocol <auto\|kitty\|iterm2\|sixel\|ansi\|none>` | Force a specific image protocol. |
 | `--image-cols <N>` | Columns reserved for the image (default 34). |
 | `--no-animate` | Render only the first frame. |
-| `--live` | Stay open and keep animating the image until Ctrl-C. |
+| `--live` | Stay open and keep animating the logo until Ctrl-C or a key press. |
 | `--loops <N>` | Play the animation N times, then rest on the first frame and exit. |
 | `--duration <SECS>` | Play the animation for this long (decimals allowed), then rest on the first frame and exit. With `--loops`, whichever ends first wins. |
 | `--accent <auto\|none\|#RRGGBB>` | Colour of the title and labels. `auto` (default) uses the image's dominant colour; `none` keeps the classic cyan. |
 | `-d`, `--detail <minimal\|normal\|full>` | How much system info to show (default `normal`). |
 | `--modules <a,b,c>` | Override the module list (wins over `--detail`). |
 | `--list-modules` | Print every available module + description. |
-| `--logo <NAME>` | Built-in distro logo when no `--image` is given. `auto` (default), `none`, or any name from `--list-logos`. |
-| `--effect <spin\|pulse\|float\|none>` | Animation for a still picture. Plays one loop unless `--loops`, `--duration` or `--live` say otherwise. The built-in image logo uses `spin` by default; a static `--image` stays still unless you give an effect or one of those three flags (which imply `spin`). Already-animated images are left as they are. The ASCII logo has one animation of its own, a sweep of light; `none` turns it off. |
+| `--logo <NAME>` | Built-in distro logo when no `--image` is given. `auto` (default), `none`, or any name from `--list-logos`. Distros with an image logo but no ASCII art of their own (Rocky, Alma, Garuda, FreeBSD…) get the penguin on terminals without graphics. |
+| `--effect <NAME>` | Animation for a still picture: `spin`, `flip` (full turn showing the back), `pulse`, `float`, `glitch`, `rainbow`, `shine`, or `none`. Plays one loop unless `--loops`, `--duration` or `--live` say otherwise. The built-in image logo uses `spin` by default; a static `--image` stays still unless you give an effect or one of those three flags (which imply `spin`). Already-animated images are left as they are. The ASCII logo knows `shine` (its default), `rainbow` and `matrix`; other names give it `shine`, and `none` turns it off. |
+| `--reveal <none\|cascade\|type>` | Entrance of the system info: line by line, or typed out. Default `none`. |
+| `--export <FILE>` | Save the output as an animated `.webp` / `.gif` (one loop of the logo) or a still `.png` instead of printing it. Uses a built-in font and colour scheme, so it looks the same everywhere. |
 | `--logo-style <auto\|image\|ascii>` | Built-in logo when no `--image` is given. `auto` (default): image logo on Kitty / iTerm2 / sixel, ASCII art elsewhere. |
-| `--list-logos` | Print every built-in ASCII logo name. |
+| `--list-logos` | Print every logo name and whether it has an image logo, ASCII art or both. |
 | `--chroma <auto\|#RRGGBB\|none>` | Remove a solid background colour from the image. |
 | `--chroma-fill <edges\|all>` | `edges` (default) removes only the background connected to the image borders; `all` removes every matching pixel. |
 | `--chroma-tolerance <0-255>` | Per-channel tolerance when matching the chroma colour. |
@@ -137,6 +153,7 @@ livefetch --image logo.gif --chroma '#ffffff' --chroma-tolerance 32
   "chroma_tolerance": 24,
   "logo": "auto",
   "effect": "spin",
+  "reveal": "none",
   "logo_style": "auto"
 }
 ```
@@ -194,5 +211,7 @@ git push origin v0.1.0
 [MIT](LICENSE). Bundled ASCII distro logos are adapted from
 [neofetch](https://github.com/dylanaraps/neofetch) (also MIT) — full notice in
 [THIRD-PARTY-LICENSES](THIRD-PARTY-LICENSES). The built-in image logos are
-rasterised from [font-logos](https://github.com/lukas-w/font-logos) (Unlicense).
+rasterised from [font-logos](https://github.com/lukas-w/font-logos) (Unlicense);
+the bitmap font used by `--export` is rasterised from
+[JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) (OFL 1.1).
 Distro and OS logos are trademarks of their respective owners.

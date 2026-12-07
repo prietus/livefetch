@@ -3,30 +3,61 @@ use std::time::Duration;
 
 use anyhow::Result;
 
+use crate::image::accent::hsl_to_rgb;
+use crate::image::Effect;
 use crate::logo::Logo;
 
 use super::Renderer;
 
-/// Frames of one sweep, and how long each one stays up.
-const SWEEP_FRAMES: usize = 24;
-const FRAME_DELAY: Duration = Duration::from_millis(35);
-/// Half-width of the highlight band, in columns.
-const BAND: f32 = 7.0;
-/// How far the band leans: columns of offset per row.
+/// How far a band or gradient leans: columns of offset per row.
 const SLANT: f32 = 0.6;
+/// Half-width of the shine band, in columns.
+const BAND: f32 = 7.0;
+const MATRIX_GLYPHS: &[u8] = b"01<>/\\|=+*#$%&@";
 
-/// Draws the ASCII logo and animates a "shine": a slanted band of light that
-/// sweeps across it from left to right, brightening the logo's own colours.
+/// The animations the ASCII logo knows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AsciiEffect {
+    /// A slanted band of light sweeps across, brightening the logo's colours.
+    Shine,
+    /// A colour-wheel gradient scrolls through the logo.
+    Rainbow,
+    /// Green characters rain down and settle into the logo.
+    Matrix,
+}
+
+impl AsciiEffect {
+    /// The ASCII counterpart of an `--effect`; image-only ones give the shine.
+    pub fn from_effect(effect: Option<Effect>) -> Option<Self> {
+        match effect {
+            Some(Effect::None) => None,
+            Some(Effect::Rainbow) => Some(AsciiEffect::Rainbow),
+            Some(Effect::Matrix) => Some(AsciiEffect::Matrix),
+            _ => Some(AsciiEffect::Shine),
+        }
+    }
+
+    /// Frames of one pass and how long each stays up.
+    fn timing(self) -> (usize, Duration) {
+        match self {
+            AsciiEffect::Shine => (24, Duration::from_millis(35)),
+            AsciiEffect::Rainbow => (36, Duration::from_millis(45)),
+            AsciiEffect::Matrix => (34, Duration::from_millis(45)),
+        }
+    }
+}
+
+/// Draws the ASCII logo, optionally animated.
 ///
-/// Frame 0 is the plain logo, so a snapshot (or the end of a loop) always
-/// shows it exactly as it is stored.
+/// The plain logo, exactly as stored, is the "rest" state: what a snapshot
+/// shows and what every bounded animation ends on.
 pub struct AsciiLogoRenderer {
     /// One row of cells per logo line.
     rows: Vec<Vec<Cell>>,
-    /// Largest slanted coordinate of any cell; the band travels this far.
+    /// Largest slanted coordinate of any cell.
     span: f32,
-    animate: bool,
-    /// Rest between sweeps when looping forever.
+    effect: Option<AsciiEffect>,
+    /// Rest between passes when looping forever.
     pause: Option<Duration>,
     truecolor: bool,
 }
@@ -38,8 +69,19 @@ struct Cell {
     color: u8,
 }
 
+/// What a cell looks like in a given frame.
+enum Look {
+    Plain,
+    /// The cell's own colour lifted towards white by 0..=1.
+    Glow(f32),
+    Rgb(char, (u8, u8, u8)),
+    /// Fallback for terminals without truecolor: a bold palette colour.
+    Palette(char, u8),
+    Blank,
+}
+
 impl AsciiLogoRenderer {
-    pub fn new(logo: &Logo, animate: bool, pause: Option<Duration>) -> Self {
+    pub fn new(logo: &Logo, effect: Option<AsciiEffect>, pause: Option<Duration>) -> Self {
         let rows: Vec<Vec<Cell>> = logo.lines.iter().map(|l| parse_line(l)).collect();
         let span = rows
             .iter()
@@ -49,71 +91,122 @@ impl AsciiLogoRenderer {
         let truecolor = std::env::var("COLORTERM")
             .map(|v| v == "truecolor" || v == "24bit")
             .unwrap_or(false);
-        AsciiLogoRenderer { rows, span, animate, pause, truecolor }
+        AsciiLogoRenderer { rows, span, effect, pause, truecolor }
     }
 
-    /// Centre of the band for a frame, or `None` for a plain (resting) frame.
-    fn band_centre(&self, frame_idx: usize) -> Option<f32> {
-        if frame_idx == 0 || frame_idx > SWEEP_FRAMES {
-            return None;
-        }
-        let t = (frame_idx - 1) as f32 / (SWEEP_FRAMES - 1) as f32;
-        Some(-BAND + t * (self.span + 2.0 * BAND))
+    /// Emit 24-bit colours regardless of what the environment says.
+    pub fn force_truecolor(&mut self) {
+        self.truecolor = true;
     }
-}
 
-impl Renderer for AsciiLogoRenderer {
-    fn render_frame(&mut self, out: &mut dyn Write, frame_idx: usize) -> Result<Duration> {
-        let centre = self.band_centre(frame_idx);
-        let mut buf = String::from("\x1b[?2026h");
-        for (y, row) in self.rows.iter().enumerate() {
-            buf.push_str("\x1b8");
-            if y > 0 {
-                buf.push_str(&format!("\x1b[{y}B"));
-            }
-            let mut current = String::new();
-            for (x, cell) in row.iter().enumerate() {
-                if cell.ch == ' ' {
-                    buf.push(' ');
-                    continue;
+    pub fn width(&self) -> usize {
+        self.rows.iter().map(Vec::len).max().unwrap_or(0)
+    }
+
+    /// The plain logo, one SGR-styled string per row.
+    pub fn rest_lines(&self) -> Vec<String> {
+        self.lines_with(|_, _, _| Look::Plain)
+    }
+
+    /// The logo as it looks in frame `idx`, one SGR-styled string per row.
+    pub fn frame_lines(&self, idx: usize) -> Vec<String> {
+        let Some(effect) = self.effect else {
+            return self.rest_lines();
+        };
+        let (frames, _) = effect.timing();
+        match effect {
+            AsciiEffect::Shine => {
+                // Frame 0 and the pause frame are plain; 1..=frames is the sweep.
+                if idx == 0 || idx > frames {
+                    return self.rest_lines();
                 }
-                let glow = centre.map_or(0.0, |c| {
-                    (1.0 - ((x as f32 + y as f32 * SLANT) - c).abs() / BAND).max(0.0)
-                });
-                let style = self.style(cell.color, glow);
-                if style != current {
-                    buf.push_str(&style);
-                    current = style;
-                }
-                buf.push(cell.ch);
+                let t = (idx - 1) as f32 / (frames - 1) as f32;
+                let centre = -BAND + t * (self.span + 2.0 * BAND);
+                self.lines_with(|x, y, _| {
+                    let d = (x as f32 + y as f32 * SLANT - centre).abs();
+                    Look::Glow((1.0 - d / BAND).max(0.0))
+                })
             }
-            buf.push_str("\x1b[0m");
+            AsciiEffect::Rainbow => {
+                let turn = 360.0 * (idx % frames) as f32 / frames as f32;
+                self.lines_with(|x, y, cell| {
+                    let hue = ((x as f32 + y as f32 * SLANT) * 7.0 - turn).rem_euclid(360.0);
+                    if self.truecolor {
+                        Look::Rgb(cell.ch, hsl_to_rgb(hue, 0.85, 0.62))
+                    } else {
+                        const WHEEL: [u8; 6] = [31, 33, 32, 36, 34, 35];
+                        Look::Palette(cell.ch, WHEEL[(hue / 60.0) as usize % 6])
+                    }
+                })
+            }
+            AsciiEffect::Matrix => {
+                if idx >= frames {
+                    return self.rest_lines();
+                }
+                let progress = idx as f32 / (frames - 1) as f32;
+                let height = self.rows.len().max(1) as f32;
+                self.lines_with(|x, y, _| {
+                    // Each cell settles at its own moment: later further down,
+                    // with some scatter so the front isn't a straight line.
+                    let settle = 0.25 + y as f32 / height * 0.5 + hash(x, y, 0) * 0.22;
+                    if progress >= settle {
+                        Look::Plain
+                    } else if progress >= settle - 0.25 {
+                        let glyph = MATRIX_GLYPHS
+                            [(hash(x, y, idx + 1) * MATRIX_GLYPHS.len() as f32) as usize
+                                % MATRIX_GLYPHS.len()] as char;
+                        // The leading edge of the rain is almost white.
+                        let head = progress < settle - 0.2;
+                        match (self.truecolor, head) {
+                            (true, true) => Look::Rgb(glyph, (210, 255, 220)),
+                            (true, false) => Look::Rgb(glyph, (60, 220, 110)),
+                            (false, true) => Look::Palette(glyph, 97),
+                            (false, false) => Look::Palette(glyph, 32),
+                        }
+                    } else {
+                        Look::Blank
+                    }
+                })
+            }
         }
-        buf.push_str("\x1b8\x1b[?2026l");
-        out.write_all(buf.as_bytes())?;
-
-        let resting_between_sweeps = frame_idx > SWEEP_FRAMES;
-        Ok(match self.pause {
-            Some(p) if resting_between_sweeps => p,
-            _ => FRAME_DELAY,
-        })
     }
 
-    fn frame_count(&self) -> usize {
-        if !self.animate {
-            1
-        } else if self.pause.is_some() {
-            // Plain frame, the sweep, then a plain frame held for the pause.
-            SWEEP_FRAMES + 2
-        } else {
-            SWEEP_FRAMES + 1
-        }
+    fn lines_with(&self, look: impl Fn(usize, usize, &Cell) -> Look) -> Vec<String> {
+        self.rows
+            .iter()
+            .enumerate()
+            .map(|(y, row)| {
+                let mut line = String::new();
+                let mut current = String::new();
+                for (x, cell) in row.iter().enumerate() {
+                    if cell.ch == ' ' {
+                        line.push(' ');
+                        continue;
+                    }
+                    let (ch, style) = match look(x, y, cell) {
+                        Look::Plain => (cell.ch, self.glow_style(cell.color, 0.0)),
+                        Look::Glow(g) => (cell.ch, self.glow_style(cell.color, g)),
+                        Look::Rgb(ch, (r, g, b)) => (ch, format!("\x1b[0;1;38;2;{r};{g};{b}m")),
+                        Look::Palette(ch, code) => (ch, format!("\x1b[0;1;{code}m")),
+                        Look::Blank => {
+                            line.push(' ');
+                            continue;
+                        }
+                    };
+                    if style != current {
+                        line.push_str(&style);
+                        current = style;
+                    }
+                    line.push(ch);
+                }
+                line.push_str("\x1b[0m");
+                line
+            })
+            .collect()
     }
-}
 
-impl AsciiLogoRenderer {
     /// SGR sequence for a cell of base colour `color` lit by `glow` (0..=1).
-    fn style(&self, color: u8, glow: f32) -> String {
+    fn glow_style(&self, color: u8, glow: f32) -> String {
         let base = if color == 0 {
             "\x1b[0m".to_string()
         } else {
@@ -131,6 +224,65 @@ impl AsciiLogoRenderer {
         let lift = |c: u8| (c as f32 + (255.0 - c as f32) * glow * 0.9).round() as u8;
         format!("\x1b[0;1;38;2;{};{};{}m", lift(r), lift(g), lift(b))
     }
+
+    /// How long frame `frame_idx` stays on screen.
+    pub fn frame_delay(&self, frame_idx: usize) -> Duration {
+        let Some(effect) = self.effect else {
+            return Duration::from_millis(100);
+        };
+        let (frames, delay) = effect.timing();
+        match self.pause {
+            Some(pause) if effect != AsciiEffect::Rainbow && frame_idx > frames => pause,
+            _ => delay,
+        }
+    }
+
+    fn paint(&self, out: &mut dyn Write, lines: &[String]) -> Result<()> {
+        let mut buf = String::from("\x1b[?2026h");
+        for (y, line) in lines.iter().enumerate() {
+            buf.push_str("\x1b8");
+            if y > 0 {
+                buf.push_str(&format!("\x1b[{y}B"));
+            }
+            buf.push_str(line);
+        }
+        buf.push_str("\x1b8\x1b[?2026l");
+        out.write_all(buf.as_bytes())?;
+        Ok(())
+    }
+}
+
+impl Renderer for AsciiLogoRenderer {
+    fn render_frame(&mut self, out: &mut dyn Write, frame_idx: usize) -> Result<Duration> {
+        self.paint(out, &self.frame_lines(frame_idx))?;
+        Ok(self.frame_delay(frame_idx))
+    }
+
+    fn frame_count(&self) -> usize {
+        match self.effect {
+            None => 1,
+            // Seamless loop: every frame is part of the cycle.
+            Some(e @ AsciiEffect::Rainbow) => e.timing().0,
+            // The pass, a plain frame, and when looping forever one more
+            // plain frame that is held for the pause.
+            Some(e) => e.timing().0 + 1 + usize::from(self.pause.is_some()),
+        }
+    }
+
+    fn render_rest(&mut self, out: &mut dyn Write) -> Result<()> {
+        self.paint(out, &self.rest_lines())
+    }
+}
+
+/// Stable pseudo-random value in 0..1 for a cell (and frame).
+fn hash(x: usize, y: usize, salt: usize) -> f32 {
+    let mut h = (x as u32).wrapping_mul(0x9E37_79B1)
+        ^ (y as u32).wrapping_mul(0x85EB_CA77)
+        ^ (salt as u32).wrapping_mul(0xC2B2_AE3D);
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x2C1B_3C6D);
+    h ^= h >> 12;
+    (h >> 8) as f32 / (1u32 << 24) as f32
 }
 
 /// Typical on-screen colour of the bold ANSI colours, to blend towards white.
@@ -177,9 +329,8 @@ fn parse_line(line: &str) -> Vec<Cell> {
 mod tests {
     use super::*;
 
-    fn strip(bytes: &[u8]) -> String {
-        // Drop ESC 7/8 and CSI sequences, keeping the printable text.
-        let s = String::from_utf8_lossy(bytes);
+    /// Printable text of some output, without escape sequences.
+    fn strip(s: &str) -> String {
         let mut out = String::new();
         let mut chars = s.chars().peekable();
         while let Some(c) = chars.next() {
@@ -198,6 +349,12 @@ mod tests {
         out
     }
 
+    fn renderer(effect: AsciiEffect, pause: Option<Duration>) -> AsciiLogoRenderer {
+        let mut r = AsciiLogoRenderer::new(crate::logo::ALL[0], Some(effect), pause);
+        r.force_truecolor();
+        r
+    }
+
     #[test]
     fn parses_colours() {
         let cells = parse_line("\x1b[1;36mab\x1b[1;31mc \x1b[0m  ");
@@ -206,33 +363,65 @@ mod tests {
     }
 
     #[test]
-    fn every_frame_keeps_the_text_of_every_logo() {
+    fn rest_is_the_stored_logo_for_every_logo() {
         for logo in crate::logo::ALL {
-            let mut r = AsciiLogoRenderer::new(logo, true, None);
-            let plain: String = logo.lines.iter().map(|l| strip(l.as_bytes())).collect();
-            let plain: String = plain.split_whitespace().collect();
+            let r = AsciiLogoRenderer::new(logo, Some(AsciiEffect::Shine), None);
+            let want: Vec<String> =
+                logo.lines.iter().map(|l| strip(l).trim_end().to_string()).collect();
+            let got: Vec<String> = r.rest_lines().iter().map(|l| strip(l)).collect();
+            assert_eq!(got, want, "{}", logo.name);
+        }
+    }
+
+    #[test]
+    fn shine_and_rainbow_recolour_without_touching_the_text() {
+        for effect in [AsciiEffect::Shine, AsciiEffect::Rainbow] {
+            let r = renderer(effect, None);
+            let rest: Vec<String> = r.rest_lines().iter().map(|l| strip(l)).collect();
+            let mut recoloured = false;
             for i in 0..r.frame_count() {
-                let mut out = Vec::new();
-                r.render_frame(&mut out, i).unwrap();
-                let text: String = strip(&out).split_whitespace().collect();
-                assert_eq!(text, plain, "{} frame {i}", logo.name);
+                let lines = r.frame_lines(i);
+                assert_eq!(lines.iter().map(|l| strip(l)).collect::<Vec<_>>(), rest);
+                recoloured |= lines != r.rest_lines();
+            }
+            assert!(recoloured, "{effect:?}");
+        }
+    }
+
+    #[test]
+    fn shine_rests_between_sweeps_when_looping_forever() {
+        let r = renderer(AsciiEffect::Shine, Some(Duration::from_secs(1)));
+        let last = r.frame_count() - 1;
+        assert_eq!(r.frame_lines(0), r.rest_lines());
+        assert_eq!(r.frame_lines(last), r.rest_lines());
+        assert_eq!(r.frame_delay(last), Duration::from_secs(1));
+        assert!(r.frame_delay(3) < Duration::from_millis(100));
+    }
+
+    #[test]
+    fn matrix_starts_empty_and_settles_into_the_logo() {
+        let r = renderer(AsciiEffect::Matrix, None);
+        let ink = |lines: &[String]| -> usize {
+            lines.iter().map(|l| strip(l).chars().filter(|c| *c != ' ').count()).sum()
+        };
+        let full = ink(&r.rest_lines());
+        assert!(ink(&r.frame_lines(0)) < full / 4);
+        assert_eq!(r.frame_lines(r.frame_count() - 1), r.rest_lines());
+        // Row widths never change, so nothing stale is left on screen.
+        for i in 0..r.frame_count() {
+            for (line, rest) in r.frame_lines(i).iter().zip(r.rest_lines()) {
+                assert_eq!(strip(line).chars().count(), strip(&rest).chars().count());
             }
         }
     }
 
     #[test]
-    fn only_sweep_frames_differ_from_the_plain_logo() {
-        let mut r = AsciiLogoRenderer::new(crate::logo::ALL[0], true, Some(Duration::from_secs(1)));
-        r.truecolor = true;
-        let mut frame = |i| {
-            let mut out = Vec::new();
-            let delay = r.render_frame(&mut out, i).unwrap();
-            (out, delay)
-        };
-        let (rest, _) = frame(0);
-        assert_ne!(frame(SWEEP_FRAMES / 2).0, rest);
-        let (last, delay) = frame(SWEEP_FRAMES + 1);
-        assert_eq!(last, rest);
-        assert_eq!(delay, Duration::from_secs(1));
+    fn no_effect_means_one_plain_frame() {
+        let mut r = AsciiLogoRenderer::new(crate::logo::ALL[0], None, None);
+        assert_eq!(r.frame_count(), 1);
+        let (mut a, mut b) = (Vec::new(), Vec::new());
+        r.render_frame(&mut a, 0).unwrap();
+        r.render_rest(&mut b).unwrap();
+        assert_eq!(a, b);
     }
 }

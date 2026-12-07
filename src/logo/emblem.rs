@@ -42,7 +42,7 @@ macro_rules! emblem {
     };
 }
 
-/// Names match [`super::Logo::name`], so anything `--logo` resolves works here.
+/// Looked up by logo name (see [`super::candidates`]).
 static EMBLEMS: &[Emblem] = &[
     emblem!("arch", 23, 147, 209),
     emblem!("ubuntu", 233, 84, 32),
@@ -62,7 +62,41 @@ static EMBLEMS: &[Emblem] = &[
     emblem!("macos"),
     emblem!("windows", 0, 120, 212),
     emblem!("tux", 60, 60, 66),
+    // Distros without ASCII art of their own (the penguin stands in there).
+    emblem!("almalinux", 15, 66, 102),
+    emblem!("archcraft", 98, 174, 122),
+    emblem!("arcolinux", 108, 160, 220),
+    emblem!("centos", 150, 60, 140),
+    emblem!("crystal", 164, 84, 249),
+    emblem!("deepin", 0, 124, 255),
+    emblem!("devuan", 71, 82, 99),
+    emblem!("elementary", 100, 186, 255),
+    emblem!("freebsd", 171, 43, 40),
+    emblem!("garuda", 139, 92, 246),
+    emblem!("guix", 240, 170, 20),
+    emblem!("kubuntu", 0, 121, 193),
+    emblem!("mageia", 38, 125, 186),
+    emblem!("mx", 56, 60, 66),
+    emblem!("neon", 39, 174, 150),
+    emblem!("openbsd", 222, 170, 20),
+    emblem!("parrot", 21, 180, 200),
+    emblem!("puppy", 70, 110, 160),
+    emblem!("qubes", 62, 137, 236),
+    emblem!("raspbian", 197, 26, 74),
+    emblem!("rhel", 220, 20, 20),
+    emblem!("rocky", 16, 185, 129),
+    emblem!("slackware", 70, 90, 170),
+    emblem!("solus", 82, 148, 226),
+    emblem!("tails", 86, 52, 125),
+    emblem!("trisquel", 0, 86, 160),
+    emblem!("xerolinux", 136, 81, 213),
+    emblem!("zorin", 21, 166, 240),
 ];
+
+/// Names of every built-in image logo.
+pub fn names() -> impl Iterator<Item = &'static str> {
+    EMBLEMS.iter().map(|e| e.name)
+}
 
 /// Render the image logo for `name`, or `None` if there is no emblem for it.
 pub fn render(name: &str) -> Option<Frame> {
@@ -108,13 +142,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_ascii_logo_has_an_emblem() {
-        for logo in crate::logo::ALL {
-            let f = render(logo.name).unwrap_or_else(|| panic!("no emblem for {}", logo.name));
+    fn every_emblem_renders() {
+        for name in names() {
+            let f = render(name).unwrap_or_else(|| panic!("{name} does not render"));
             assert_eq!(f.rgba.len(), (f.width * f.height * 4) as usize);
             // Transparent corner, and something opaque to look at.
-            assert_eq!(f.rgba[3], 0);
-            assert!(f.rgba.chunks_exact(4).filter(|p| p[3] == 255).count() > 1000);
+            assert_eq!(f.rgba[3], 0, "{name}");
+            assert!(f.rgba.chunks_exact(4).filter(|p| p[3] == 255).count() > 1000, "{name}");
+        }
+    }
+
+    #[test]
+    fn every_ascii_logo_has_an_emblem() {
+        for logo in crate::logo::ALL {
+            assert!(names().any(|n| n == logo.name), "no emblem for {}", logo.name);
         }
     }
 }

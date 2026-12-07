@@ -7,6 +7,7 @@ use serde::Deserialize;
 
 use crate::cli::{Args, ProtocolArg};
 use crate::info::Detail;
+use crate::layout::Reveal;
 use crate::logo::LogoStyle;
 use crate::image::{Accent, ChromaFill, ChromaKey, Effect};
 
@@ -29,6 +30,7 @@ pub struct Config {
     pub logo: String,
     pub effect: Option<Effect>,
     pub logo_style: LogoStyle,
+    pub reveal: Reveal,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -72,6 +74,7 @@ struct FileConfig {
     logo: Option<String>,
     effect: Option<String>,
     logo_style: Option<String>,
+    reveal: Option<String>,
 }
 
 pub fn load(path: Option<&Path>) -> Result<Config> {
@@ -145,6 +148,12 @@ pub fn load(path: Option<&Path>) -> Result<Config> {
         logo: file_cfg.logo.unwrap_or_else(|| "auto".to_string()),
         effect,
         logo_style,
+        reveal: file_cfg
+            .reveal
+            .as_deref()
+            .map(Reveal::parse)
+            .transpose()?
+            .unwrap_or(Reveal::None),
     })
 }
 
@@ -197,6 +206,9 @@ impl Config {
         if let Some(s) = args.logo_style {
             self.logo_style = s;
         }
+        if let Some(r) = args.reveal {
+            self.reveal = r;
+        }
         self
     }
 }
@@ -210,6 +222,12 @@ fn resolve_config_path(explicit: Option<&Path>) -> Option<PathBuf> {
     if let Some(p) = explicit {
         return Some(p.to_path_buf());
     }
+    config_dir().map(|d| d.join("config.json"))
+}
+
+/// `~/.config/livefetch` (honouring `XDG_CONFIG_HOME`), `%APPDATA%\livefetch`
+/// on Windows.
+pub fn config_dir() -> Option<PathBuf> {
     let base = if cfg!(windows) {
         std::env::var_os("APPDATA").map(PathBuf::from)
     } else {
@@ -217,5 +235,5 @@ fn resolve_config_path(explicit: Option<&Path>) -> Option<PathBuf> {
             .map(PathBuf::from)
             .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
     };
-    base.map(|b| b.join("livefetch").join("config.json"))
+    base.map(|b| b.join("livefetch"))
 }

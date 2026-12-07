@@ -27,6 +27,68 @@ pub fn cell_pixel_size() -> CellSize {
     }
 }
 
+/// Some terminals (foot under fractional scaling, for one) open with a
+/// provisional font size and correct it a few tens of milliseconds later. A
+/// picture sized in pixels from the first answer then comes out too big.
+///
+/// If the terminal was created a moment ago, give it a chance to settle: wait
+/// (at most until it is `YOUNG` old) for its size to change and measure again.
+/// Costs nothing on a terminal that has been open for a while.
+#[cfg(unix)]
+pub fn wait_until_settled(first: CellSize) -> CellSize {
+    use std::time::Instant;
+    const YOUNG: Duration = Duration::from_millis(150);
+
+    let Some(age) = tty_age().filter(|age| *age < YOUNG) else {
+        return first;
+    };
+    let Some(initial) = raw_winsize() else {
+        return first;
+    };
+    let deadline = Instant::now() + (YOUNG - age);
+    while Instant::now() < deadline {
+        if raw_winsize() != Some(initial) {
+            // Let the terminal finish reconfiguring before asking again.
+            std::thread::sleep(Duration::from_millis(5));
+            return cell_pixel_size();
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    first
+}
+
+#[cfg(not(unix))]
+pub fn wait_until_settled(first: CellSize) -> CellSize {
+    first
+}
+
+/// Time since the terminal device behind stdin was created.
+#[cfg(unix)]
+fn tty_age() -> Option<Duration> {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let created = unsafe {
+        let mut st: libc::stat = std::mem::zeroed();
+        if libc::isatty(libc::STDIN_FILENO) != 1 || libc::fstat(libc::STDIN_FILENO, &mut st) != 0 {
+            return None;
+        }
+        // A pty's status-change time is set when it is created and only
+        // moves again if someone changes its owner or mode.
+        Duration::new(st.st_ctime as u64, st.st_ctime_nsec as u32)
+    };
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
+    now.checked_sub(created)
+}
+
+/// (rows, cols, width px, height px) straight from the kernel.
+#[cfg(unix)]
+fn raw_winsize() -> Option<(u16, u16, u16, u16)> {
+    unsafe {
+        let mut ws: libc::winsize = std::mem::zeroed();
+        (libc::ioctl(libc::STDOUT_FILENO, libc::TIOCGWINSZ, &mut ws) == 0)
+            .then_some((ws.ws_row, ws.ws_col, ws.ws_xpixel, ws.ws_ypixel))
+    }
+}
+
 #[derive(Default, Debug, PartialEq)]
 struct Reply {
     cell_px: Option<(u16, u16)>,
