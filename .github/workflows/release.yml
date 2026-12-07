@@ -117,7 +117,7 @@ jobs:
           stage="livefetch-${GITHUB_REF_NAME}-${{ matrix.name }}"
           mkdir "$stage"
           cp "target/${{ matrix.target }}/release/livefetch" "$stage/"
-          cp README.md LICENSE "$stage/"
+          cp README.md LICENSE THIRD-PARTY-LICENSES "$stage/"
           tar czf "${stage}.tar.gz" "$stage"
           shasum -a 256 "${stage}.tar.gz" > "${stage}.tar.gz.sha256"
 

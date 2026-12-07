@@ -18,6 +18,7 @@ The tour above is [`docs/demo.sh`](docs/demo.sh); run it to see the same thing i
 ### Arch Linux (AUR)
 
 ```sh
+yay -S livefetch-bin    # prebuilt binary from the latest GitHub release (x86_64)
 yay -S livefetch-git    # builds from master
 ```
 
@@ -205,8 +206,8 @@ binaries for Linux x86_64 and macOS aarch64 (Apple Silicon), and attaches
 them — plus SHA-256 checksums — to a GitHub Release.
 
 ```sh
-git tag v0.1.0
-git push origin v0.1.0
+git tag v0.2.0
+git push origin v0.2.0
 ```
 
 ## License

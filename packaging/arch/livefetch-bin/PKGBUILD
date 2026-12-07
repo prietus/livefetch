@@ -2,17 +2,20 @@
 
 pkgname=livefetch-bin
 _pkgname=livefetch
-pkgver=0.1.0
+pkgver=0.2.0
 pkgrel=1
-pkgdesc="Animated fastfetch-style system info with animated GIF logos"
+pkgdesc="Fastfetch-style system info with animated logos (kitty, iTerm2, sixel)"
 arch=('x86_64')
 url="https://github.com/prietus/livefetch"
 license=('MIT')
-depends=('libwebp' 'gcc-libs')
+depends=('glibc' 'gcc-libs' 'libwebp')
 optdepends=(
     'pciutils: GPU detection'
     'iproute2: local IP detection'
-    'lm_sensors: CPU temperature on systems without hwmon labels'
+    'procps-ng: window manager and audio server detection'
+    'glib2: GTK theme, icons and font (gsettings)'
+    'xorg-xprop: window manager name on X11'
+    'xorg-xrandr: display resolution on X11'
 )
 provides=("${_pkgname}")
 conflicts=("${_pkgname}")
@@ -24,4 +27,5 @@ package() {
     install -Dm755 "${_pkgname}" "${pkgdir}/usr/bin/${_pkgname}"
     install -Dm644 README.md "${pkgdir}/usr/share/doc/${_pkgname}/README.md"
     install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${_pkgname}/LICENSE"
+    install -Dm644 THIRD-PARTY-LICENSES "${pkgdir}/usr/share/licenses/${_pkgname}/THIRD-PARTY-LICENSES"
 }
