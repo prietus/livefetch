@@ -2,7 +2,7 @@
 # A scripted tour of livefetch, made to be screen-recorded: it "types" each
 # command at a fake prompt, runs it, pauses, and clears the screen.
 #
-#   docs/demo.sh            # run the tour (about 110 seconds)
+#   docs/demo.sh            # run the tour (about 130 seconds)
 #   LIVEFETCH=/path/to/livefetch docs/demo.sh
 #
 # Start your recorder, run this in a terminal of roughly 100x32, stop the
@@ -87,6 +87,19 @@ next 0.8
 run --logo ubuntu --effect bounce --detail minimal
 next 0.8
 run --logo nixos --effect wave --detail minimal
+next 0.8
+
+# 3b. The plate behind the logo can be other things than a coin, each with
+#     a move of its own; or nothing at all, leaving just the mark.
+run --logo-shape hexagon --detail minimal
+next 0.8
+run --logo debian --logo-shape squircle --detail minimal
+next 0.8
+run --logo fedora --logo-shape ring --detail minimal
+next 0.8
+run --logo ubuntu --logo-shape shield --detail minimal
+next 0.8
+run --logo-shape none --detail minimal
 next 0.8
 
 # 4. ASCII art is animated too: rained in, typed out, glitched, snowed on.
