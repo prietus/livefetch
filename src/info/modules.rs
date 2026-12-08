@@ -34,13 +34,19 @@ pub const ALL_MODULES: &[(&str, &str)] = &[
     ("theme", "GTK theme + icons (Linux) / Light/Dark (macOS)"),
     ("battery", "charge % and AC/charging state"),
     ("locale", "$LC_ALL / $LANG"),
+    ("clock", "local time, for `--live --refresh`"),
     ("break", "blank line spacer"),
     ("colors", "16-color palette swatches"),
 ];
 
 #[derive(Clone, Debug)]
 pub enum LineKind {
-    Field { label: String, value: String },
+    Field {
+        label: String,
+        value: String,
+        /// Set by custom modules; built-in labels have a default icon.
+        icon: Option<String>,
+    },
     Title(String),
     Separator(usize),
     Break,
@@ -58,8 +64,15 @@ impl InfoLine {
             kind: LineKind::Field {
                 label: label.into(),
                 value: value.into(),
+                icon: None,
             },
         }
+    }
+    pub fn with_icon(mut self, new: Option<String>) -> Self {
+        if let LineKind::Field { icon, .. } = &mut self.kind {
+            *icon = new;
+        }
+        self
     }
     pub fn title(s: impl Into<String>) -> Self {
         InfoLine { kind: LineKind::Title(s.into()) }
@@ -199,6 +212,10 @@ pub fn render(name: &str, ctx: &mut Ctx) -> Option<Vec<InfoLine>> {
             Some(v) => vec![InfoLine::field("Theme", v)],
             None => vec![],
         },
+        "clock" => match local_time() {
+            Some(t) => vec![InfoLine::field("Time", t)],
+            None => vec![],
+        },
         "break" => vec![InfoLine::br()],
         "colors" => vec![InfoLine::colors()],
         _ => return None,
@@ -212,6 +229,24 @@ fn title_line() -> InfoLine {
 fn title_width() -> usize {
     let n = whoami::username().len() + 1 + whoami::fallible::hostname().unwrap_or_default().len();
     n.max(8)
+}
+
+/// Wall-clock time as HH:MM:SS.
+fn local_time() -> Option<String> {
+    #[cfg(unix)]
+    {
+        // SAFETY: `time` and `localtime_r` only write to the values passed in.
+        let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+        let now = unsafe { libc::time(std::ptr::null_mut()) };
+        if unsafe { libc::localtime_r(&now, &mut tm) }.is_null() {
+            return None;
+        }
+        Some(format!("{:02}:{:02}:{:02}", tm.tm_hour, tm.tm_min, tm.tm_sec))
+    }
+    #[cfg(not(unix))]
+    {
+        None
+    }
 }
 
 fn cpu_line(ctx: &Ctx) -> String {

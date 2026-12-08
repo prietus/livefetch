@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use anyhow::Result;
 
-use crate::image::ImageAsset;
+use crate::image::{Body, EncodedFrame, Picture};
 use crate::terminal::{CellSize, Protocol};
 
 pub use ascii_logo::{AsciiEffect, AsciiLogoRenderer};
@@ -36,18 +36,63 @@ pub trait Renderer {
     }
 }
 
+/// Where a renderer leaves its encoded frames for the next run.
+pub struct Keep {
+    slot: crate::cache::Slot,
+    aspect: f32,
+    dominant: Option<(u8, u8, u8)>,
+}
+
+impl Keep {
+    pub fn save(&self, has_alpha: bool, frames: &[EncodedFrame]) {
+        crate::cache::save(&self.slot, self.aspect, self.dominant, has_alpha, frames);
+    }
+}
+
+/// `area_cells` is the space the logo occupies; `natural_rows` how tall the
+/// picture itself is at that width, which is what it gets scaled to.
 pub fn build(
     proto: Protocol,
-    asset: ImageAsset,
+    picture: Picture,
     area_cells: (u16, u16),
+    natural_rows: u16,
     cell: CellSize,
 ) -> Box<dyn Renderer> {
-    match proto {
-        Protocol::Kitty => Box::new(kitty::KittyRenderer::new(asset, area_cells, cell)),
-        Protocol::Iterm2 => Box::new(iterm2::Iterm2Renderer::new(asset, area_cells)),
-        Protocol::Sixel => Box::new(sixel::SixelRenderer::new(asset, area_cells, cell)),
-        Protocol::Ansi | Protocol::None => {
+    let keep = picture.store.map(|slot| Keep {
+        slot,
+        aspect: picture.aspect,
+        dominant: picture.dominant,
+    });
+    let fit = (area_cells.0, natural_rows.max(1));
+    match (proto, picture.body) {
+        (Protocol::Kitty, Body::Asset(asset)) => Box::new(kitty::KittyRenderer::new(asset, fit, cell, keep)),
+        (Protocol::Kitty, Body::Encoded { frames, .. }) => {
+            Box::new(kitty::KittyRenderer::from_encoded(frames, fit))
+        }
+        (Protocol::Sixel, Body::Asset(asset)) => {
+            Box::new(sixel::SixelRenderer::new(asset, area_cells, fit, cell, keep))
+        }
+        (Protocol::Sixel, Body::Encoded { frames, has_alpha }) => {
+            Box::new(sixel::SixelRenderer::from_encoded(frames, has_alpha, area_cells))
+        }
+        (Protocol::Iterm2, Body::Asset(asset)) => Box::new(iterm2::Iterm2Renderer::new(asset, area_cells)),
+        (Protocol::Ansi | Protocol::None, Body::Asset(asset)) => {
             Box::new(ansi::AnsiRenderer::new(asset, area_cells, cell))
         }
+        // Encoded frames only ever come from the cache of the protocol in
+        // use; anything else has nothing it could draw.
+        (_, Body::Encoded { .. }) => Box::new(Blank),
+    }
+}
+
+struct Blank;
+
+impl Renderer for Blank {
+    fn render_frame(&mut self, _out: &mut dyn Write, _frame_idx: usize) -> Result<Duration> {
+        Ok(Duration::from_millis(500))
+    }
+
+    fn frame_count(&self) -> usize {
+        1
     }
 }

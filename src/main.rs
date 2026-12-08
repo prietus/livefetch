@@ -1,3 +1,4 @@
+mod cache;
 mod cli;
 mod config;
 mod export;
@@ -62,6 +63,13 @@ fn main() -> Result<()> {
 
     let mut cfg = config::load(args.config.as_deref())?.merge_cli(&args);
 
+    // Gathering the info takes about as long as preparing the logo: do both
+    // at once. Nothing below changes what the info depends on.
+    let info_task = {
+        let cfg = cfg.clone();
+        std::thread::spawn(move || info::collect(&cfg))
+    };
+
     let mut term = terminal::cell_pixel_size();
     let proto = terminal::detect_protocol(&cfg, &term);
     if proto == terminal::Protocol::Sixel {
@@ -70,16 +78,16 @@ fn main() -> Result<()> {
     }
 
     use terminal::Protocol;
-    let load = |path: &std::path::Path| -> Result<image::ImageAsset> {
+    let load = |path: &std::path::Path, cfg: &config::Config| -> Result<image::ImageAsset> {
         let mut asset = image::load(path)?;
         image::chroma::apply(&mut asset, cfg.chroma, cfg.chroma_fill, cfg.chroma_tolerance);
         Ok(asset)
     };
-    let mut image = cfg.image_path.as_deref().map(load).transpose()?;
 
-    // No `--image`: fall back to a logo of the system. In order of preference,
-    // a picture from the user's logos folder, the built-in image logo (a
-    // spinning coin), and the ASCII art for terminals without graphics.
+    // The picture to show: `--image`, or failing that a logo of the system.
+    // In order of preference, a picture from the user's logos folder, the
+    // built-in image logo (a spinning coin), and the ASCII art for terminals
+    // without graphics.
     let names = logo::candidates(&cfg.logo);
     // An exported picture can always hold a picture, whatever the terminal.
     let exporting = args.export.is_some();
@@ -89,18 +97,64 @@ fn main() -> Result<()> {
         logo::LogoStyle::Image => exporting || proto != Protocol::None,
         logo::LogoStyle::Auto => exporting || graphics,
     };
-    if image.is_none() && want_image_logo {
-        image = match logo::user_file(&names) {
-            Some(path) => Some(load(&path)?),
-            None => names.iter().find_map(|n| logo::emblem::render(n)).map(|frame| {
-                image::ImageAsset {
-                    kind: image::SourceKind::Static,
-                    frames: vec![frame],
-                    raw: Vec::new(),
-                }
-            }),
+    enum Source {
+        File(std::path::PathBuf),
+        Emblem(String),
+    }
+    let is_logo = cfg.image_path.is_none();
+    let source = match &cfg.image_path {
+        Some(path) => Some(Source::File(path.clone())),
+        None if want_image_logo => logo::user_file(&names).map(Source::File).or_else(|| {
+            names
+                .iter()
+                .find(|n| logo::emblem::names().any(|e| e == n.as_str()))
+                .map(|n| Source::Emblem(n.clone()))
+        }),
+        None => None,
+    };
+
+    // Everything that decides what the encoded logo looks like names its
+    // place in the cache. Only sixel and Kitty pictures are worth keeping.
+    let cacheable = !exporting && !args.no_cache && matches!(proto, Protocol::Kitty | Protocol::Sixel);
+    let slot = source.as_ref().filter(|_| cacheable).and_then(|source| {
+        let identity = match source {
+            Source::File(path) => format!("file:{}", cache::file_identity(path)?),
+            Source::Emblem(name) => format!("emblem:{name}"),
         };
-        if let Some(asset) = &image {
+        cache::slot(&format!(
+            "{}|{identity}|{:?}|{:?}|{}|{:?}|{:?}|{}|{:?}|{}|{:?}|{}|{:?}|{:?}",
+            env!("CARGO_PKG_VERSION"),
+            cfg.chroma,
+            cfg.chroma_fill,
+            cfg.chroma_tolerance,
+            cfg.effect,
+            cfg.particles,
+            cfg.live,
+            cfg.loops,
+            cfg.duration.is_some(),
+            proto,
+            layout::picture_cols(&cfg, &term),
+            term.cell_px,
+            term.sixel_colors,
+        ))
+    });
+
+    let mut picture: Option<image::Picture> = None;
+    let mut image: Option<image::ImageAsset> = None;
+    if let Some((cached, loops)) = slot.as_ref().and_then(cache::load) {
+        // Encoded by an earlier run with the very same settings.
+        cfg.loops = loops;
+        picture = Some(cached);
+    } else if let Some(source) = &source {
+        let mut asset = match source {
+            Source::File(path) => load(path, &cfg)?,
+            Source::Emblem(name) => {
+                let frame = logo::emblem::render(name)
+                    .ok_or_else(|| anyhow::anyhow!("no image logo for {name}"))?;
+                image::ImageAsset { kind: image::SourceKind::Static, frames: vec![frame], raw: Vec::new() }
+            }
+        };
+        if is_logo {
             // Out of the box a logo plays once: a still one spins, an
             // animated one runs through its own frames.
             if asset.frames.len() == 1 {
@@ -109,22 +163,45 @@ fn main() -> Result<()> {
                 cfg.loops = Some(1);
             }
         }
-    }
-    let ascii_logo = if image.is_none() { logo::ascii_for(&names) } else { None };
 
-    // Still pictures: asking for an effect and asking for playback imply each
-    // other, so neither `--effect spin` nor `--live` alone leaves it frozen.
-    if let Some(asset) = image.as_mut().filter(|a| a.frames.len() == 1) {
-        let wants_play = cfg.live || cfg.loops.is_some() || cfg.duration.is_some();
-        let effect = match cfg.effect {
-            Some(e) => e,
-            None if wants_play => image::Effect::Spin,
-            None => image::Effect::None,
-        };
-        if image::effect::apply(asset, effect) && !wants_play {
-            cfg.loops = Some(1);
+        // Still pictures: asking for an effect and asking for playback imply
+        // each other, so neither `--effect spin` nor `--live` alone leaves
+        // it frozen.
+        if asset.frames.len() == 1 {
+            let wants_play = cfg.live || cfg.loops.is_some() || cfg.duration.is_some();
+            let effect = match cfg.effect {
+                Some(e) => e,
+                None if wants_play => image::Effect::Spin,
+                None => image::Effect::None,
+            };
+            if image::effect::apply(&mut asset, effect) && !wants_play {
+                cfg.loops = Some(1);
+            }
+        }
+
+        // Particles ride on top of whatever the picture is doing, and are
+        // worth a second look when nothing else says how long to play.
+        if let Some(kind) = cfg.particles {
+            let implicit = !cfg.live && cfg.duration.is_none() && args.loops.is_none();
+            image::effect::particles(&mut asset, kind);
+            if implicit && matches!(cfg.loops, None | Some(1)) {
+                cfg.loops = Some(2);
+            }
+        }
+
+        if exporting {
+            image = Some(asset);
+        } else {
+            let mut fresh = image::Picture::from_asset(asset);
+            fresh.store = slot.map(|mut slot| {
+                slot.loops = cfg.loops;
+                slot
+            });
+            picture = Some(fresh);
         }
     }
+    let has_picture = picture.is_some() || image.is_some();
+    let ascii_logo = if has_picture { None } else { logo::ascii_for(&names) };
 
     // The ASCII logo gets one sweep of its shine by default, like the coin's
     // one turn, but only when someone is watching.
@@ -136,9 +213,10 @@ fn main() -> Result<()> {
         }
     }
 
+    let info = info_task.join().unwrap_or_default();
     if let Some(path) = &args.export {
-        return export::run(&cfg, image, ascii_logo, path);
+        return export::run(&cfg, &info, image, ascii_logo, path);
     }
 
-    layout::run(cfg, image, ascii_logo, proto, term)
+    layout::run(cfg, &info, picture, ascii_logo, proto, term)
 }

@@ -24,10 +24,37 @@ pub fn detect_protocol(cfg: &Config, term: &CellSize) -> Protocol {
     }
 }
 
+/// Running inside a tmux pane.
+pub fn in_tmux() -> bool {
+    env::var_os("TMUX").is_some_and(|v| !v.is_empty())
+}
+
+/// Whether tmux lets escape sequences through to the terminal around it
+/// (`set -g allow-passthrough on`), which Kitty graphics need.
+fn tmux_passthrough() -> bool {
+    std::process::Command::new("tmux")
+        .args(["show-options", "-Apv", "allow-passthrough"])
+        .stderr(std::process::Stdio::null())
+        .output()
+        .map(|o| matches!(String::from_utf8_lossy(&o.stdout).trim(), "on" | "all"))
+        .unwrap_or(false)
+}
+
 fn auto_detect(term: &CellSize) -> Protocol {
-    if env::var_os("KITTY_WINDOW_ID").is_some()
-        || env::var("TERM").map(|t| t == "xterm-kitty").unwrap_or(false)
-    {
+    let tmux = in_tmux();
+    // Inside tmux these variables describe the terminal tmux was started
+    // from, and `TERM` / `TERM_PROGRAM` describe tmux itself.
+    let kitty = env::var_os("KITTY_WINDOW_ID").is_some()
+        || env::var("TERM").map(|t| t == "xterm-kitty").unwrap_or(false);
+    let ghostty_around_tmux = tmux && env::var_os("GHOSTTY_RESOURCES_DIR").is_some();
+    if tmux && (kitty || ghostty_around_tmux) {
+        if tmux_passthrough() {
+            return Protocol::Kitty;
+        }
+        // No way through to the terminal: whatever tmux itself can draw.
+        return if term.sixel { Protocol::Sixel } else { Protocol::Ansi };
+    }
+    if kitty {
         return Protocol::Kitty;
     }
     let term_program = env::var("TERM_PROGRAM").unwrap_or_default();

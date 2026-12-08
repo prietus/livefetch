@@ -78,7 +78,13 @@ pub fn collect(cfg: &Config) -> Vec<InfoLine> {
         // A custom module wins over a built-in of the same name.
         if let Some((module, run)) = running.iter_mut().find(|(m, _)| &m.name == name) {
             if let Some(run) = run.take() {
-                out.extend(run.finish().into_iter().map(|v| InfoLine::field(module.label(), v)));
+                // Without an icon of its own it gets the generic one.
+                let icon = module.icon.clone().or_else(|| Some("\u{f105}".to_string()));
+                out.extend(
+                    run.finish()
+                        .into_iter()
+                        .map(|v| InfoLine::field(module.label(), v).with_icon(icon.clone())),
+                );
             }
             continue;
         }
@@ -112,6 +118,7 @@ mod tests {
             label: None,
             command: "true".into(),
             timeout: None,
+            icon: None,
         }];
         let normal = Detail::Normal.modules_with(&custom);
         let at = normal.iter().position(|n| n == "song").unwrap();

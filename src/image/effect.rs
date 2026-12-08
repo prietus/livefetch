@@ -244,6 +244,129 @@ fn shine(img: &RgbaImage, count: usize) -> Vec<RgbaImage> {
         .collect()
 }
 
+/// Things that fall or rise across the picture, on top of whatever it does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum Particles {
+    Snow,
+    Rain,
+    Sparks,
+}
+
+impl Particles {
+    pub fn parse(s: &str) -> Result<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "snow" => Ok(Particles::Snow),
+            "rain" => Ok(Particles::Rain),
+            "sparks" => Ok(Particles::Sparks),
+            _ => Err(anyhow!("particles expects snow|rain|sparks")),
+        }
+    }
+}
+
+/// Draw `kind` over every frame. A still picture becomes a two-second loop
+/// first. Every particle completes a whole number of trips per loop, so the
+/// animation repeats without a jump.
+pub fn particles(asset: &mut ImageAsset, kind: Particles) {
+    if asset.frames.len() == 1 {
+        let mut frame = asset.frames[0].clone();
+        frame.delay = Duration::from_millis(50);
+        asset.frames = vec![frame; 40];
+    }
+    struct Particle {
+        x: f32,
+        y: f32,
+        trips: f32,
+        size: f32,
+        phase: f32,
+    }
+    let (count, seed) = match kind {
+        Particles::Snow => (46, 0x5eed_0001),
+        Particles::Rain => (38, 0x5eed_0002),
+        Particles::Sparks => (44, 0x5eed_0003),
+    };
+    let mut rng = Rng(seed);
+    let swarm: Vec<Particle> = (0..count)
+        .map(|i| Particle {
+            x: rng.unit(),
+            y: rng.unit(),
+            trips: match kind {
+                // A slow near layer and a few quicker flakes.
+                Particles::Snow => 1.0 + (i % 4 == 0) as u8 as f32,
+                Particles::Rain => 3.0 + (i % 3) as f32,
+                Particles::Sparks => 1.0 + (i % 2) as f32,
+            },
+            size: 0.5 + rng.unit(),
+            phase: rng.unit() * 2.0 * PI,
+        })
+        .collect();
+
+    let total = asset.frames.len();
+    for (i, frame) in asset.frames.iter_mut().enumerate() {
+        let t = i as f32 / total as f32;
+        let (w, h) = (frame.width as f32, frame.height as f32);
+        let Some(mut img) = RgbaImage::from_raw(frame.width, frame.height, std::mem::take(&mut frame.rgba))
+        else {
+            continue;
+        };
+        for p in &swarm {
+            let travelled = (p.y + p.trips * t).fract();
+            match kind {
+                Particles::Snow => {
+                    let x = p.x + 0.025 * (2.0 * PI * t + p.phase).sin();
+                    dot(&mut img, x * w, travelled * h, w * 0.011 * p.size, [255, 255, 255], 0.92);
+                }
+                Particles::Rain => {
+                    // A short slanted streak: a few dots in a row.
+                    let len = h * 0.07 * p.size;
+                    for step in 0..16 {
+                        let back = step as f32 / 15.0 * len;
+                        dot(
+                            &mut img,
+                            p.x * w + back * 0.25,
+                            travelled * h - back,
+                            w * 0.0035,
+                            [190, 216, 255],
+                            0.8 * (1.0 - step as f32 / 16.0),
+                        );
+                    }
+                }
+                Particles::Sparks => {
+                    // Rise from the bottom, cooling and fading on the way.
+                    let up = travelled;
+                    let x = p.x + 0.04 * (2.0 * PI * (t * 2.0) + p.phase).sin() * up;
+                    let colour = [255, (225.0 - 120.0 * up) as u8, (120.0 - 110.0 * up).max(0.0) as u8];
+                    dot(&mut img, x * w, (1.0 - up) * h, w * 0.011 * p.size, colour, (1.0 - up).powf(0.45));
+                }
+            }
+        }
+        frame.rgba = img.into_raw();
+    }
+}
+
+/// A soft disc blended over the picture, transparent parts included.
+fn dot(img: &mut RgbaImage, cx: f32, cy: f32, radius: f32, colour: [u8; 3], strength: f32) {
+    let radius = radius.max(0.8);
+    let (w, h) = (img.width() as i32, img.height() as i32);
+    let reach = radius.ceil() as i32 + 1;
+    for y in (cy as i32 - reach).max(0)..=(cy as i32 + reach).min(h - 1) {
+        for x in (cx as i32 - reach).max(0)..=(cx as i32 + reach).min(w - 1) {
+            let d = ((x as f32 + 0.5 - cx).powi(2) + (y as f32 + 0.5 - cy).powi(2)).sqrt();
+            let a = (radius + 0.5 - d).clamp(0.0, 1.0) * strength;
+            if a <= 0.0 {
+                continue;
+            }
+            let p = img.get_pixel_mut(x as u32, y as u32);
+            let under = p.0[3] as f32 / 255.0;
+            let alpha = a + under * (1.0 - a);
+            for c in 0..3 {
+                let mixed = colour[c] as f32 * a + p.0[c] as f32 * under * (1.0 - a);
+                p.0[c] = (mixed / alpha).round().clamp(0.0, 255.0) as u8;
+            }
+            p.0[3] = (alpha * 255.0).round() as u8;
+        }
+    }
+}
+
 /// Small deterministic generator: the effects must look the same every run.
 pub(crate) struct Rng(pub u32);
 

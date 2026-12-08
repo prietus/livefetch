@@ -50,6 +50,7 @@ const PALETTE: [Colour; 16] = [
 
 pub fn run(
     cfg: &Config,
+    info: &[info::InfoLine],
     image: Option<ImageAsset>,
     ascii_logo: Option<&'static Logo>,
     path: &Path,
@@ -57,8 +58,13 @@ pub fn run(
     let format = Format::from_path(path)?;
     let font = Font::load()?;
 
-    let accent = layout::accent_sgr(cfg.accent, image.as_ref(), true);
-    let info_lines = layout::format_info(&info::collect(cfg), &accent, cfg);
+    // The bundled font has no icon glyphs.
+    let mut cfg = cfg.clone();
+    cfg.icons = layout::Icons::Off;
+    let cfg = &cfg;
+    let dominant = image.as_ref().and_then(|a| crate::image::accent::dominant(&a.frames[0]));
+    let accents = layout::Accents::new(cfg, dominant, true);
+    let info_lines = layout::compose(info, &accents, cfg, None);
     let info_rows = info_lines.len() as u32;
     let info_width = info_lines.iter().map(|l| visible_width(l)).max().unwrap_or(0) as u32;
 
@@ -76,7 +82,7 @@ pub fn run(
     };
     let logo_rows = match (&image, &ascii) {
         (Some(asset), _) => layout::compute_image_rows(
-            asset,
+            asset.frames[0].width as f32 / asset.frames[0].height.max(1) as f32,
             logo_cols as u16,
             (CELL_W as u16, CELL_H as u16),
             if cfg.logo_position == layout::LogoPosition::Top { 0 } else { info_rows as u16 },
@@ -354,6 +360,23 @@ impl Canvas {
             '▀' => Box::new(|_, y| if y < CELL_H / 2 { 255 } else { 0 }),
             '▄' => Box::new(|_, y| if y >= CELL_H / 2 { 255 } else { 0 }),
             '─' => Box::new(|_, y| if y == CELL_H / 2 || y == CELL_H / 2 - 1 { 255 } else { 0 }),
+            // Frame pieces: straight strokes through the middle of the cell
+            // (rounded corners are drawn square).
+            '│' | '╭' | '╮' | '╰' | '╯' | '┌' | '┐' | '└' | '┘' => {
+                let (up, down, left, right) = match c {
+                    '│' => (true, true, false, false),
+                    '╭' | '┌' => (false, true, false, true),
+                    '╮' | '┐' => (false, true, true, false),
+                    '╰' | '└' => (true, false, false, true),
+                    _ => (true, false, true, false),
+                };
+                let (mx, my) = (CELL_W / 2, CELL_H / 2);
+                Box::new(move |x, y| {
+                    let on_v = (x == mx || x == mx - 1) && ((up && y <= my) || (down && y >= my - 1));
+                    let on_h = (y == my || y == my - 1) && ((left && x <= mx) || (right && x >= mx - 1));
+                    if on_v || on_h { 255 } else { 0 }
+                })
+            }
             '━' => Box::new(|_, y| if y.abs_diff(CELL_H / 2) <= 2 { 255 } else { 0 }),
             '●' => Box::new(|x, y| {
                 // A disc, antialiased over one pixel at the rim.

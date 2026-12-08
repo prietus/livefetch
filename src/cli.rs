@@ -70,6 +70,10 @@ pub struct Args {
     #[arg(long, value_enum)]
     pub effect: Option<crate::image::Effect>,
 
+    /// Snow, rain or sparks drifting over the image logo.
+    #[arg(long, value_enum)]
+    pub particles: Option<crate::image::Particles>,
+
     /// Instead of printing to the terminal, save the output (logo animation
     /// included) as a `.webp`, `.gif` or `.png` picture.
     #[arg(long, value_name = "FILE")]
@@ -126,6 +130,30 @@ pub struct Args {
     /// `none` to hide it.
     #[arg(long, value_enum)]
     pub swatch: Option<crate::layout::Swatch>,
+
+    /// Nerd Font icons: `on` puts one before each label, `only` replaces
+    /// the label. Plain `--icons` means `on`. Needs a Nerd Font.
+    #[arg(long, value_enum, num_args = 0..=1, default_missing_value = "on")]
+    pub icons: Option<crate::layout::Icons>,
+
+    /// Fade the label colour from the first line to the last. Plain
+    /// `--gradient` starts at the accent colour; or give `#RRGGBB,#RRGGBB`.
+    #[arg(long, value_name = "COLORS", num_args = 0..=1, default_missing_value = "auto",
+          value_parser = crate::layout::Gradient::parse)]
+    pub gradient: Option<crate::layout::Gradient>,
+
+    /// Draw a frame around the info, with the title set into its top edge.
+    #[arg(long, value_enum)]
+    pub border: Option<crate::layout::Border>,
+
+    /// With `--live`: gather the info again every SECS seconds, so clocks
+    /// and custom modules stay current.
+    #[arg(long, value_name = "SECS")]
+    pub refresh: Option<f64>,
+
+    /// Do not read or write the logo cache (`~/.cache/livefetch`).
+    #[arg(long)]
+    pub no_cache: bool,
 
     /// Write a starter config file with every default spelled out (to
     /// `--config`, or the default location) and exit. Never overwrites.

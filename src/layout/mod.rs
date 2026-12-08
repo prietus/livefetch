@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 
 use crate::config::Config;
-use crate::image::{accent, Accent, ImageAsset};
+use crate::image::{accent, Accent, Picture};
 use crate::info::{self, InfoLine, LineKind};
 use crate::logo::Logo;
 use crate::terminal::{self, renderers, Protocol};
@@ -100,6 +100,229 @@ impl Swatch {
             _ => Err(anyhow::anyhow!("swatch expects blocks|dots|bars|none")),
         }
     }
+}
+
+/// Nerd Font glyphs next to the labels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum Icons {
+    Off,
+    /// Icon, then the label.
+    On,
+    /// Icon instead of the label.
+    Only,
+}
+
+impl Icons {
+    pub fn parse(s: &str) -> Result<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "off" | "none" => Ok(Icons::Off),
+            "on" => Ok(Icons::On),
+            "only" => Ok(Icons::Only),
+            _ => Err(anyhow::anyhow!("icons expects off|on|only")),
+        }
+    }
+}
+
+/// A frame drawn around the info.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum Border {
+    None,
+    Rounded,
+    Square,
+}
+
+impl Border {
+    pub fn parse(s: &str) -> Result<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "none" => Ok(Border::None),
+            "rounded" => Ok(Border::Rounded),
+            "square" => Ok(Border::Square),
+            _ => Err(anyhow::anyhow!("border expects none|rounded|square")),
+        }
+    }
+}
+
+/// Label colours that change from the first line to the last.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Gradient {
+    Off,
+    /// From the accent colour to a neighbour on the colour wheel.
+    Auto,
+    Colors((u8, u8, u8), (u8, u8, u8)),
+}
+
+impl Gradient {
+    pub fn parse(s: &str) -> Result<Self> {
+        let s = s.trim().to_ascii_lowercase();
+        match s.as_str() {
+            "off" | "none" => return Ok(Gradient::Off),
+            "auto" => return Ok(Gradient::Auto),
+            _ => {}
+        }
+        let colour = |part: &str| match Accent::parse(part) {
+            Ok(Accent::Color(r, g, b)) => Ok((r, g, b)),
+            _ => Err(anyhow::anyhow!("gradient expects auto, none or #RRGGBB,#RRGGBB")),
+        };
+        match s.split_once(',') {
+            Some((a, b)) => Ok(Gradient::Colors(colour(a)?, colour(b)?)),
+            None => Err(anyhow::anyhow!("gradient expects auto, none or #RRGGBB,#RRGGBB")),
+        }
+    }
+}
+
+/// The colour of the title and labels, which may depend on the line.
+pub struct Accents {
+    /// One colour for everything, or the two ends of a gradient.
+    plain: Option<(u8, u8, u8)>,
+    ends: Option<((u8, u8, u8), (u8, u8, u8))>,
+    truecolor: bool,
+}
+
+impl Accents {
+    /// `dominant` is the logo's main colour, when there is a picture.
+    pub fn new(cfg: &Config, dominant: Option<(u8, u8, u8)>, truecolor: bool) -> Self {
+        let plain = match cfg.accent {
+            Accent::Default => None,
+            Accent::Color(r, g, b) => Some((r, g, b)),
+            Accent::Auto => dominant.map(accent::legible),
+        };
+        let ends = match cfg.gradient {
+            Gradient::Off => None,
+            Gradient::Colors(a, b) => Some((a, b)),
+            Gradient::Auto => {
+                // The classic cyan when there is no colour to start from.
+                let from = plain.unwrap_or((42, 180, 190));
+                let (h, s, l) = accent::rgb_to_hsl(from.0, from.1, from.2);
+                let to = accent::hsl_to_rgb((h + 75.0) % 360.0, s.max(0.55), l.clamp(0.5, 0.68));
+                Some((from, to))
+            }
+        };
+        Accents { plain, ends, truecolor }
+    }
+
+    /// SGR sequence (bold + colour) for a line `t` of the way down (0..=1).
+    pub fn at(&self, t: f32) -> String {
+        let rgb = match self.ends {
+            Some((a, b)) => {
+                let mix = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
+                Some((mix(a.0, b.0), mix(a.1, b.1), mix(a.2, b.2)))
+            }
+            None => self.plain,
+        };
+        let Some((r, g, b)) = rgb else {
+            return "\x1b[1;36m".to_string();
+        };
+        if self.truecolor {
+            format!("\x1b[1;38;2;{r};{g};{b}m")
+        } else {
+            // Nearest entry of the 6x6x6 colour cube (indices 16..=231).
+            let q = |v: u8| (v as u16 * 5 + 127) / 255;
+            format!("\x1b[1;38;5;{}m", 16 + 36 * q(r) + 6 * q(g) + q(b))
+        }
+    }
+}
+
+/// The default glyph for a built-in label (Font Awesome range of Nerd Fonts,
+/// present in every release of them).
+fn icon_for(label: &str) -> &'static str {
+    let key = label.split(" (").next().unwrap_or(label);
+    match key {
+        "OS" if cfg!(target_os = "macos") => "\u{f179}",
+        "OS" if cfg!(windows) => "\u{f17a}",
+        "OS" => "\u{f17c}",
+        "Host" => "\u{f109}",
+        "Kernel" => "\u{f013}",
+        "Init" => "\u{f135}",
+        "Uptime" => "\u{f017}",
+        "Load" => "\u{f0e4}",
+        "Packages" => "\u{f187}",
+        "Shell" => "\u{f120}",
+        "Terminal" => "\u{f2d0}",
+        "Session" => "\u{f007}",
+        "DE" => "\u{f108}",
+        "WM" => "\u{f009}",
+        "Resolution" => "\u{f26c}",
+        "CPU" => "\u{f2db}",
+        "CPU Temp" => "\u{f2c9}",
+        "GPU" | "GPU Driver" => "\u{f03e}",
+        "Memory" => "\u{f233}",
+        "Swap" => "\u{f0ec}",
+        "Disk" => "\u{f0a0}",
+        "Local IP" | "Local IPv6" => "\u{f0ac}",
+        "Audio" => "\u{f028}",
+        "Theme" => "\u{f1fc}",
+        "Battery" => "\u{f240}",
+        "Locale" => "\u{f1ab}",
+        "Time" => "\u{f017}",
+        _ => "\u{f105}",
+    }
+}
+
+/// Everything the info column shows, ready to print: formatted, cut to
+/// `max_width` columns when given, and framed if a border was asked for.
+pub fn compose(
+    info: &[InfoLine],
+    accents: &Accents,
+    cfg: &Config,
+    max_width: Option<usize>,
+) -> Vec<String> {
+    let framed = cfg.border != Border::None;
+    // A frame carries the title in its top edge.
+    let (title, body) = match info.first().map(|l| &l.kind) {
+        Some(LineKind::Title(t)) if framed => {
+            let rest = &info[1..];
+            let skip = usize::from(matches!(rest.first().map(|l| &l.kind), Some(LineKind::Separator(_))));
+            (Some(t.as_str()), &rest[skip..])
+        }
+        _ => (None, info),
+    };
+
+    let mut lines = format_info(body, accents, cfg);
+    // "│ " and " │" take four columns.
+    let inner = max_width.map(|w| w.saturating_sub(if framed { 4 } else { 0 }));
+    if let Some(room) = inner {
+        for line in &mut lines {
+            *line = truncate_visible(line, room).0;
+        }
+    }
+    if !framed {
+        return lines;
+    }
+
+    let (tl, tr, bl, br) = match cfg.border {
+        Border::Square => ('┌', '┐', '└', '┘'),
+        _ => ('╭', '╮', '╰', '╯'),
+    };
+    let title = title.map(|t| match inner {
+        // Leave room for "─ " before and " ─" after.
+        Some(room) => t.chars().take(room.saturating_sub(2)).collect::<String>(),
+        None => t.to_string(),
+    });
+    let title_len = title.as_ref().map_or(0, |t| t.chars().count());
+    let width = lines
+        .iter()
+        .map(|l| visible_len(l))
+        .max()
+        .unwrap_or(0)
+        .max(if title_len > 0 { title_len + 2 } else { 0 });
+    let dim = "\x1b[2m";
+    let reset = "\x1b[0m";
+
+    let mut out = Vec::with_capacity(lines.len() + 2);
+    out.push(match &title {
+        Some(t) if title_len > 0 => format!(
+            "{dim}{tl}─{reset} {}{t}{reset} {dim}{}{tr}{reset}",
+            accents.at(0.0),
+            "─".repeat(width - title_len - 1)
+        ),
+        _ => format!("{dim}{tl}{}{tr}{reset}", "─".repeat(width + 2)),
+    });
+    for line in lines {
+        let pad = " ".repeat(width - visible_len(&line));
+        out.push(format!("{dim}│{reset} {line}{pad} {dim}│{reset}"));
+    }
+    out.push(format!("{dim}{bl}{}{br}{reset}", "─".repeat(width + 2)));
+    out
 }
 
 /// Top-left cells of the logo and of the info, and the size of the whole.
@@ -262,17 +485,16 @@ fn truncate_visible(line: &str, max: usize) -> (String, bool) {
 
 pub fn run(
     cfg: Config,
-    image: Option<ImageAsset>,
+    info: &[InfoLine],
+    image: Option<Picture>,
     ascii_logo: Option<&'static Logo>,
     proto: Protocol,
     cell: terminal::CellSize,
 ) -> Result<()> {
-    let accent = accent_sgr(cfg.accent, image.as_ref(), truecolor_env());
-    let mut info_lines = format_info(&info::collect(&cfg), &accent, &cfg);
-    let info_rows = info_lines.len() as u16;
+    let accents = Accents::new(&cfg, image.as_ref().and_then(|p| p.dominant), truecolor_env());
 
     let image_cols = if image.is_some() && proto != Protocol::None {
-        cfg.image_cols.min(cell.cols.saturating_sub(20))
+        picture_cols(&cfg, &cell)
     } else if let Some(l) = ascii_logo {
         l.width.min(cell.cols.saturating_sub(20))
     } else {
@@ -286,31 +508,30 @@ pub fn run(
         cfg.gap
     };
 
-    let image_rows = if let Some(asset) = &image {
-        // Next to the info the picture area is at least as tall as the text.
-        let beside = if side_by_side { info_rows } else { 0 };
-        compute_image_rows(asset, image_cols, cell.cell_px.unwrap_or((8, 16)), beside)
-    } else if let Some(l) = ascii_logo {
-        l.height()
-    } else {
-        0
-    };
-
     let mut stdout = io::stdout().lock();
     let interactive = {
         use crossterm::tty::IsTty;
         stdout.is_tty()
     };
-    if interactive {
-        // A line longer than the window would wrap onto the row below and
-        // run over the logo; cut it at the right edge instead.
-        let taken = if side_by_side && image_cols > 0 { image_cols + gap } else { 0 };
-        let room = cell.cols.saturating_sub(taken) as usize;
-        for line in &mut info_lines {
-            *line = truncate_visible(line, room).0;
-        }
-    }
+    // A line longer than the window would wrap onto the row below and run
+    // over the logo; cut it at the right edge instead.
+    let taken = if side_by_side && image_cols > 0 { image_cols + gap } else { 0 };
+    let room = interactive.then(|| cell.cols.saturating_sub(taken) as usize);
+    let mut info_lines = compose(info, &accents, &cfg, room);
+    let info_rows = info_lines.len() as u16;
     let info_width = info_lines.iter().map(|l| visible_len(l)).max().unwrap_or(0) as u16;
+
+    let cell_px = cell.cell_px.unwrap_or((8, 16));
+    // The picture is scaled to its own height, whatever stands next to it.
+    let natural_rows = image.as_ref().map_or(0, |p| compute_image_rows(p.aspect, image_cols, cell_px, 0));
+    let image_rows = if image.is_some() {
+        // Next to the info the picture area is at least as tall as the text.
+        natural_rows.max(if side_by_side { info_rows } else { 0 })
+    } else if let Some(l) = ascii_logo {
+        l.height()
+    } else {
+        0
+    };
     let placed = place(cfg.logo_position, gap, (image_cols, image_rows), (info_width, info_rows));
     let total_rows = placed.rows;
     let logo_at = placed.logo;
@@ -342,7 +563,9 @@ pub fn run(
     }
 
     let mut renderer: Option<Box<dyn renderers::Renderer>> = match (image, ascii_logo) {
-        (Some(asset), _) => Some(renderers::build(proto, asset, (image_cols, image_rows), cell)),
+        (Some(picture), _) => {
+            Some(renderers::build(proto, picture, (image_cols, image_rows), natural_rows, cell))
+        }
         (None, Some(logo)) => {
             // Looping forever: rest a moment between passes.
             let unbounded = cfg.loops.is_none() && cfg.duration.is_none();
@@ -371,11 +594,30 @@ pub fn run(
         stdout.flush()?;
     }
 
+    // Under `--live --refresh` the info is gathered again every so often, on
+    // a thread of its own so that a slow command never stalls the animation.
+    let unbounded = cfg.live && cfg.loops.is_none() && cfg.duration.is_none();
+    let fresh_info = cfg.refresh.filter(|_| unbounded && interactive).map(|every| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let cfg = cfg.clone();
+        std::thread::spawn(move || loop {
+            std::thread::sleep(every);
+            if tx.send(info::collect(&cfg)).is_err() {
+                break;
+            }
+        });
+        rx
+    });
+    // Once placed, the info keeps its columns: later, longer lines are cut.
+    let refresh_room = match info_area.width {
+        Some(w) => Some(w as usize),
+        None => room,
+    };
+
     // Play until Ctrl-C, a key press, or `--loops` / `--duration` running
     // out. Two clocks tick here: the logo's frames and the info's entrance.
-    if next_frame_at.is_some() || reveal.is_some() {
+    if next_frame_at.is_some() || reveal.is_some() || fresh_info.is_some() {
         let input = terminal::input::QuietInput::enable();
-        let unbounded = cfg.live && cfg.loops.is_none() && cfg.duration.is_none();
         let started = Instant::now();
         let mut loops_done = 0u32;
         let mut last_reveal: Option<Vec<String>> = None;
@@ -389,6 +631,14 @@ pub fn run(
                 break;
             }
             let now = Instant::now();
+
+            if let Some(new) = fresh_info.as_ref().and_then(|rx| rx.try_iter().last()) {
+                info_lines = compose(&new, &accents, &cfg, refresh_room);
+                if reveal.is_none() {
+                    paint_info(&mut stdout, &info_lines, info_area)?;
+                    stdout.flush()?;
+                }
+            }
 
             if let Some((kind, since)) = reveal {
                 let (shown, complete) = kind.visible(&info_lines, now.duration_since(since));
@@ -420,7 +670,7 @@ pub fn run(
                 }
             }
 
-            if next_frame_at.is_none() && reveal.is_none() {
+            if next_frame_at.is_none() && reveal.is_none() && fresh_info.is_none() {
                 break;
             }
 
@@ -488,14 +738,14 @@ fn install_signal_handlers() {
     }
 }
 
-pub fn compute_image_rows(
-    asset: &ImageAsset,
-    cols: u16,
-    (cw, ch): (u16, u16),
-    info_rows: u16,
-) -> u16 {
-    let f = &asset.frames[0];
-    let aspect = f.width as f32 / f.height as f32;
+/// Columns the logo picture gets in a window of this size.
+pub fn picture_cols(cfg: &Config, cell: &terminal::CellSize) -> u16 {
+    cfg.image_cols.min(cell.cols.saturating_sub(20))
+}
+
+/// Rows a picture of `aspect` (width over height) takes at `cols` columns,
+/// and never fewer than `info_rows`.
+pub fn compute_image_rows(aspect: f32, cols: u16, (cw, ch): (u16, u16), info_rows: u16) -> u16 {
     let px_w = cols as f32 * cw as f32;
     let px_h = px_w / aspect;
     let rows = (px_h / ch as f32).round() as u16;
@@ -541,53 +791,49 @@ fn paint_info<W: Write>(out: &mut W, lines: &[String], area: InfoArea) -> Result
     Ok(())
 }
 
-/// SGR sequence (bold + colour) for the title and labels.
-pub fn accent_sgr(accent: Accent, image: Option<&ImageAsset>, truecolor: bool) -> String {
-    let rgb = match accent {
-        Accent::Default => None,
-        Accent::Color(r, g, b) => Some((r, g, b)),
-        Accent::Auto => image
-            .and_then(|a| accent::dominant(&a.frames[0]))
-            .map(accent::legible),
-    };
-    let Some((r, g, b)) = rgb else {
-        return "\x1b[1;36m".to_string();
-    };
-    if truecolor {
-        format!("\x1b[1;38;2;{r};{g};{b}m")
-    } else {
-        // Nearest entry of the 6x6x6 colour cube (indices 16..=231).
-        let q = |v: u8| (v as u16 * 5 + 127) / 255;
-        format!("\x1b[1;38;5;{}m", 16 + 36 * q(r) + 6 * q(g) + q(b))
-    }
-}
-
 fn truecolor_env() -> bool {
     std::env::var("COLORTERM")
         .map(|v| v == "truecolor" || v == "24bit")
         .unwrap_or(false)
 }
 
-pub fn format_info(info: &[InfoLine], accent: &str, cfg: &Config) -> Vec<String> {
+fn format_info(info: &[InfoLine], accents: &Accents, cfg: &Config) -> Vec<String> {
     let sep = &cfg.separator;
+    // What stands in front of the separator: label, icon, or both.
+    let head = |label: &str, icon: &Option<String>| -> String {
+        let icon = icon.as_deref().unwrap_or_else(|| icon_for(label));
+        match cfg.icons {
+            Icons::Off => label.to_string(),
+            Icons::On => format!("{icon}  {label}"),
+            Icons::Only => format!("{icon} "),
+        }
+    };
+    // How far down the block each line is, for the gradient.
+    let last = info.len().saturating_sub(1).max(1) as f32;
     // Aligned: every value starts where the longest label's value does.
     let label_width = info
         .iter()
         .filter_map(|l| match &l.kind {
-            LineKind::Field { label, .. } if cfg.align => Some(label.chars().count()),
+            LineKind::Field { label, icon, .. } if cfg.align => {
+                Some(head(label, icon).chars().count())
+            }
             _ => None,
         })
         .max()
         .unwrap_or(0);
 
     let mut out = Vec::new();
-    for line in info {
+    for (i, line) in info.iter().enumerate() {
+        let accent = accents.at(i as f32 / last);
         match &line.kind {
             LineKind::Title(s) => out.push(format!("{accent}{s}\x1b[0m")),
             LineKind::Separator(n) => out.push(format!("\x1b[2m{}\x1b[0m", "─".repeat(*n))),
-            LineKind::Field { label, value } => {
-                let pad = " ".repeat(label_width.saturating_sub(label.chars().count()));
-                out.push(format!("{accent}{label}\x1b[0m{sep}{pad}{value}"));
+            LineKind::Field { label, value, icon } => {
+                let head = head(label, icon);
+                let pad = " ".repeat(label_width.saturating_sub(head.chars().count()));
+                // With only an icon in front, the separator would be noise.
+                let sep = if cfg.icons == Icons::Only { " " } else { sep.as_str() };
+                out.push(format!("{accent}{head}\x1b[0m{sep}{pad}{value}"));
             }
             LineKind::Break => out.push(String::new()),
             LineKind::Colors => {

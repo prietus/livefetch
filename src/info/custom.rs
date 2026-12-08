@@ -20,6 +20,8 @@ pub struct CustomModule {
     pub command: String,
     /// Seconds to wait for it. Default 2.
     pub timeout: Option<f64>,
+    /// Shown with `--icons` (any text; a Nerd Font glyph is the idea).
+    pub icon: Option<String>,
 }
 
 impl CustomModule {
@@ -135,7 +137,7 @@ mod tests {
     use super::*;
 
     fn module(command: &str, timeout: Option<f64>) -> CustomModule {
-        CustomModule { name: "t".into(), label: None, command: command.into(), timeout }
+        CustomModule { name: "t".into(), label: None, command: command.into(), timeout, icon: None }
     }
 
     #[test]

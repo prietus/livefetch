@@ -5,19 +5,22 @@ use anyhow::Result;
 use image::imageops::FilterType;
 use image::{ImageBuffer, RgbaImage};
 
-use crate::image::{Frame, ImageAsset};
+use crate::image::{EncodedFrame, Frame, ImageAsset};
 use crate::terminal::CellSize;
 
-use super::Renderer;
+use super::{Keep, Renderer};
 
 /// Sixel has no notion of frames, so every tick re-sends the whole picture.
 /// Frames are resized + encoded lazily (first time they are shown) and the
 /// resulting escape sequence is cached, so a looping animation only pays the
 /// encoding cost once per frame.
 pub struct SixelRenderer {
+    /// Source pixels; empty when the frames came encoded from the cache.
     frames: Vec<Frame>,
+    delays: Vec<Duration>,
     encoded: Vec<Option<Vec<u8>>>,
     palette: Palette,
+    keep: Option<Keep>,
     max_px: (u32, u32),
     cols: u16,
     rows: u16,
@@ -27,10 +30,18 @@ pub struct SixelRenderer {
 }
 
 impl SixelRenderer {
-    pub fn new(asset: ImageAsset, area_cells: (u16, u16), cell: CellSize) -> Self {
+    /// `area_cells` is what gets wiped before a repaint, `fit_cells` the box
+    /// the picture is scaled into.
+    pub fn new(
+        asset: ImageAsset,
+        area_cells: (u16, u16),
+        fit_cells: (u16, u16),
+        cell: CellSize,
+        keep: Option<Keep>,
+    ) -> Self {
         let (cols, rows) = area_cells;
         let (cell_w, cell_h) = cell.cell_px.unwrap_or((8, 16));
-        let max_px = (cols as u32 * cell_w as u32, rows as u32 * cell_h as u32);
+        let max_px = (fit_cells.0 as u32 * cell_w as u32, fit_cells.1 as u32 * cell_h as u32);
         let colors = cell.sixel_colors.unwrap_or(256).clamp(2, 256) as usize;
         let has_alpha = asset
             .frames
@@ -39,21 +50,43 @@ impl SixelRenderer {
         SixelRenderer {
             palette: Palette::build(&asset.frames, colors),
             encoded: vec![None; asset.frames.len()],
+            delays: asset.frames.iter().map(|f| f.delay).collect(),
             frames: asset.frames,
             max_px,
             cols,
             rows,
             has_alpha,
+            keep,
+        }
+    }
+
+    pub fn from_encoded(frames: Vec<EncodedFrame>, has_alpha: bool, area_cells: (u16, u16)) -> Self {
+        SixelRenderer {
+            palette: Palette::build(&[], 2),
+            delays: frames.iter().map(|f| f.delay).collect(),
+            encoded: frames.into_iter().map(|f| Some(f.data)).collect(),
+            frames: Vec::new(),
+            max_px: (0, 0),
+            cols: area_cells.0,
+            rows: area_cells.1,
+            has_alpha,
+            keep: None,
+        }
+    }
+
+    fn encode_frame(&mut self, idx: usize) {
+        if self.encoded[idx].is_none() {
+            if let Some(frame) = self.frames.get(idx) {
+                let img = resize(frame, self.max_px);
+                self.encoded[idx] = Some(encode(&img, &mut self.palette));
+            }
         }
     }
 }
 
 impl Renderer for SixelRenderer {
     fn render_frame(&mut self, out: &mut dyn Write, frame_idx: usize) -> Result<Duration> {
-        if self.encoded[frame_idx].is_none() {
-            let img = resize(&self.frames[frame_idx], self.max_px);
-            self.encoded[frame_idx] = Some(encode(&img, &mut self.palette));
-        }
+        self.encode_frame(frame_idx);
         let data = self.encoded[frame_idx].as_deref().unwrap_or_default();
 
         // Synchronized update: terminals that support it (foot, recent xterm…)
@@ -71,11 +104,33 @@ impl Renderer for SixelRenderer {
         out.write_all(b"\x1b8")?;
         out.write_all(data)?;
         out.write_all(b"\x1b[?2026l")?;
-        Ok(self.frames[frame_idx].delay)
+        Ok(self.delays[frame_idx])
     }
 
     fn frame_count(&self) -> usize {
-        self.frames.len()
+        self.delays.len()
+    }
+
+    fn finish(&mut self, _out: &mut dyn Write) -> Result<()> {
+        // Keep the whole animation for next time, encoding now whatever
+        // was never shown.
+        if let Some(keep) = self.keep.take() {
+            for idx in 0..self.delays.len() {
+                self.encode_frame(idx);
+            }
+            let frames: Vec<EncodedFrame> = self
+                .encoded
+                .iter()
+                .zip(&self.delays)
+                .filter_map(|(data, delay)| {
+                    Some(EncodedFrame { delay: *delay, width: 0, height: 0, data: data.clone()? })
+                })
+                .collect();
+            if frames.len() == self.delays.len() {
+                keep.save(self.has_alpha, &frames);
+            }
+        }
+        Ok(())
     }
 }
 

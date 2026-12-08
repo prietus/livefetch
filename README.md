@@ -94,6 +94,13 @@ livefetch --logo-style ascii --effect matrix    # characters rain into place
 # Let the system info make an entrance while the logo plays
 livefetch --reveal type                 # or `cascade`
 
+# Dress it up: a frame, a colour fade, Nerd Font icons, snow over the logo
+livefetch --border rounded --gradient --icons
+livefetch --particles snow
+
+# A small live dashboard: the clock and your own modules, updated every second
+livefetch --live --refresh 1 --modules title,clock,song
+
 # Rearrange it: logo on the right or on top, values in a column, round swatches
 livefetch --logo-position right --align --swatch dots
 livefetch --logo-position top --separator " → "
@@ -134,6 +141,12 @@ livefetch --image logo.gif --chroma '#ffffff' --chroma-tolerance 32
 | `--effect <NAME>` | Animation for a still picture: `spin`, `flip` (full turn showing the back), `pulse`, `float`, `glitch`, `rainbow`, `shine`, or `none`. Plays one loop unless `--loops`, `--duration` or `--live` say otherwise. The built-in image logo uses `spin` by default; a static `--image` stays still unless you give an effect or one of those three flags (which imply `spin`). Already-animated images are left as they are. The ASCII logo knows `shine` (its default), `rainbow` and `matrix`; other names give it `shine`, and `none` turns it off. |
 | `--reveal <none\|cascade\|type>` | Entrance of the system info: line by line, or typed out. Default `none`. |
 | `--export <FILE>` | Save the output as an animated `.webp` / `.gif` (one loop of the logo) or a still `.png` instead of printing it. Uses a built-in font and colour scheme, so it looks the same everywhere. |
+| `--particles <snow\|rain\|sparks>` | Particles drifting over the image logo, on top of any effect. Plays two loops unless told otherwise. |
+| `--icons [on\|only]` | Nerd Font icons before the labels (`on`, also plain `--icons`) or instead of them (`only`). Needs a Nerd Font in your terminal. |
+| `--gradient [#RRGGBB,#RRGGBB]` | Fade the label colour from the first line to the last. Plain `--gradient` starts at the accent colour. |
+| `--border <rounded\|square>` | A frame around the info, with the title set into its top edge. |
+| `--refresh <SECS>` | With `--live`: gather the info again every so often, so the `clock` module and your custom modules stay current. |
+| `--no-cache` | Do not read or write the logo cache. |
 | `--logo-position <left\|right\|top>` | Where the logo goes relative to the info. Default `left`. |
 | `--gap <N>` | Empty columns between the logo and the info (default 2). With the logo on top, any gap above 0 leaves one blank row. |
 | `--separator <TEXT>` | Text between a label and its value. Default `": "`. |
@@ -187,6 +200,11 @@ livefetch --man > ~/.local/share/man/man1/livefetch.1
   "separator": ": ",
   "align": false,
   "swatch": "blocks",
+  "icons": "off",
+  "gradient": "none",
+  "border": "none",
+  "particles": "snow",
+  "refresh": 2,
   "custom": [
     { "name": "song", "label": "Playing", "command": "mpc current" }
   ],
@@ -204,7 +222,7 @@ Run `livefetch --list-modules` for the full set. A quick summary:
 - **Session**: `shell`, `terminal`, `session`, `de`, `wm`, `resolution`
 - **Hardware**: `cpu`, `cputemp`, `memory`, `swap`, `disk`
 - **Network**: `localip`, `localip6`
-- **Misc**: `audio`, `theme`, `battery`, `locale`, `gpu`, `gpudriver`
+- **Misc**: `audio`, `theme`, `battery`, `locale`, `clock`, `gpu`, `gpudriver`
 - **Layout**: `break`, `colors`
 
 Every module is computed once at startup; `--live` only animates the logo.
@@ -229,8 +247,24 @@ file under `custom`:
 - A command that fails, prints nothing, or takes longer than `timeout` seconds (default 2) is simply left out. All of them start together, so three slow commands cost the time of the slowest.
 - With a `--detail` preset, your modules are added at the end, above the colour swatches. With an explicit module list they go wherever you name them: `--modules title,os,song,colors`.
 - A custom module with the name of a built-in one replaces it.
+- `"icon": "…"` sets the glyph shown with `--icons`.
 
 `--list-modules` shows yours below the built-in ones.
+
+## Startup time and the logo cache
+
+livefetch is meant to run every time a terminal opens, so the logo is only
+prepared once: the frames encoded for your terminal (sixel data, or pixels
+scaled for Kitty) are kept in `~/.cache/livefetch` and reused while the
+picture, the options and the size of the window's cells stay the same. Up to
+twelve logos are kept; `--no-cache` bypasses it and deleting the folder is
+always safe. The system info is gathered on a second thread meanwhile.
+
+## tmux
+
+- **Sixel**: works when tmux was built with sixel support and the terminal around it has it (tmux 3.4+).
+- **Kitty / Ghostty**: needs `set -g allow-passthrough on` in `tmux.conf`. The logo is then drawn with Kitty's Unicode placeholders, so it scrolls and moves with the pane like text. Without passthrough livefetch falls back to sixel or coloured half-blocks.
+- Animations are limited to 200 frames inside tmux.
 
 ## Platform support
 

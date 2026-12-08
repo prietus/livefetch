@@ -7,9 +7,9 @@ use serde::Deserialize;
 
 use crate::cli::{Args, ProtocolArg};
 use crate::info::{CustomModule, Detail};
-use crate::layout::{LogoPosition, Reveal, Swatch};
+use crate::layout::{Border, Gradient, Icons, LogoPosition, Reveal, Swatch};
 use crate::logo::LogoStyle;
-use crate::image::{Accent, ChromaFill, ChromaKey, Effect};
+use crate::image::{Accent, ChromaFill, ChromaKey, Effect, Particles};
 
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -41,6 +41,12 @@ pub struct Config {
     pub swatch: Swatch,
     /// User-defined modules, usable by name in `modules`.
     pub custom: Vec<CustomModule>,
+    pub particles: Option<Particles>,
+    pub icons: Icons,
+    pub gradient: Gradient,
+    pub border: Border,
+    /// Under `--live`, gather the info again this often.
+    pub refresh: Option<Duration>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -91,6 +97,11 @@ struct FileConfig {
     align: Option<bool>,
     swatch: Option<String>,
     custom: Option<Vec<CustomModule>>,
+    particles: Option<String>,
+    icons: Option<String>,
+    gradient: Option<String>,
+    border: Option<String>,
+    refresh: Option<f64>,
 }
 
 pub fn load(path: Option<&Path>) -> Result<Config> {
@@ -188,6 +199,16 @@ pub fn load(path: Option<&Path>) -> Result<Config> {
             .transpose()?
             .unwrap_or(Swatch::Blocks),
         custom,
+        particles: file_cfg.particles.as_deref().map(Particles::parse).transpose()?,
+        icons: file_cfg.icons.as_deref().map(Icons::parse).transpose()?.unwrap_or(Icons::Off),
+        gradient: file_cfg
+            .gradient
+            .as_deref()
+            .map(Gradient::parse)
+            .transpose()?
+            .unwrap_or(Gradient::Off),
+        border: file_cfg.border.as_deref().map(Border::parse).transpose()?.unwrap_or(Border::None),
+        refresh: file_cfg.refresh.and_then(refresh_interval),
     })
 }
 
@@ -258,6 +279,21 @@ impl Config {
         if let Some(s) = args.swatch {
             self.swatch = s;
         }
+        if args.particles.is_some() {
+            self.particles = args.particles;
+        }
+        if let Some(i) = args.icons {
+            self.icons = i;
+        }
+        if let Some(g) = args.gradient {
+            self.gradient = g;
+        }
+        if let Some(b) = args.border {
+            self.border = b;
+        }
+        if let Some(r) = args.refresh {
+            self.refresh = refresh_interval(r);
+        }
         self
     }
 }
@@ -280,6 +316,9 @@ pub const SAMPLE: &str = r#"{
   "separator": ": ",
   "align": false,
   "swatch": "blocks",
+  "icons": "off",
+  "gradient": "none",
+  "border": "none",
   "custom": [],
   "chroma": "none",
   "chroma_fill": "edges",
@@ -301,6 +340,11 @@ pub fn generate(explicit: Option<&Path>) -> Result<PathBuf> {
         .with_context(|| format!("not writing {} (it may already exist)", path.display()))?;
     file.write_all(SAMPLE.as_bytes())?;
     Ok(path)
+}
+
+/// A refresh period, never shorter than a quarter of a second.
+fn refresh_interval(s: f64) -> Option<Duration> {
+    secs(s).map(|d| d.max(Duration::from_millis(250)))
 }
 
 /// Seconds → Duration; nonsense (negative, NaN, absurdly large) means "unset".
