@@ -68,14 +68,47 @@ pub fn gpus() -> Vec<String> {
     let Some(out) = displays_data() else {
         return Vec::new();
     };
-    let mut gpus = Vec::new();
+    parse_gpus(out)
+}
+
+/// Each GPU block starts with "Chipset Model:"; Apple Silicon adds a
+/// "Total Number of Cores:" line further down (absent on Intel Macs).
+fn parse_gpus(out: &str) -> Vec<String> {
+    let mut gpus: Vec<String> = Vec::new();
     for line in out.lines() {
         let line = line.trim();
         if let Some(model) = line.strip_prefix("Chipset Model:") {
             gpus.push(model.trim().to_string());
+        } else if let Some(cores) = line.strip_prefix("Total Number of Cores:") {
+            let cores = cores.trim();
+            if let Some(gpu) = gpus.last_mut() {
+                if !cores.is_empty() && !gpu.ends_with(')') {
+                    gpu.push_str(&format!(" ({cores} cores)"));
+                }
+            }
         }
     }
     gpus
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_gpus;
+
+    #[test]
+    fn gpu_cores_appended_when_present() {
+        let out = "Graphics/Displays:\n\n    Apple M5 Max:\n\n      Chipset Model: Apple M5 Max\n      Type: GPU\n      Total Number of Cores: 40\n";
+        assert_eq!(parse_gpus(out), vec!["Apple M5 Max (40 cores)"]);
+    }
+
+    #[test]
+    fn gpu_without_cores_is_just_the_model() {
+        let out = "      Chipset Model: Intel UHD Graphics 630\n      VRAM (Dynamic, Max): 1536 MB\n      Chipset Model: AMD Radeon Pro 5500M\n";
+        assert_eq!(
+            parse_gpus(out),
+            vec!["Intel UHD Graphics 630", "AMD Radeon Pro 5500M"]
+        );
+    }
 }
 
 /// `system_profiler SPDisplaysDataType` takes 1-3 seconds; both `resolution()`
