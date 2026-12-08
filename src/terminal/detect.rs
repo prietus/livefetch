@@ -40,10 +40,43 @@ fn tmux_passthrough() -> bool {
         .unwrap_or(false)
 }
 
+/// The terminal attached to this tmux session: its `TERM` name and the
+/// features tmux worked out for it (a comma-separated list).
+fn tmux_client() -> Option<(String, String)> {
+    let out = std::process::Command::new("tmux")
+        .args(["display-message", "-p", "#{client_termname}|#{client_termfeatures}"])
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let (name, features) = text.trim().split_once('|')?;
+    (!name.is_empty()).then(|| (name.to_string(), features.to_string()))
+}
+
+/// What can be drawn inside tmux, given the terminal around it. tmux itself
+/// always claims sixel when built with it, whatever is attached, so its own
+/// answers to our queries say nothing: the client's name and features do.
+fn tmux_protocol(name: &str, features: &str, passthrough: impl FnOnce() -> bool) -> Protocol {
+    let name = name.to_ascii_lowercase();
+    let kitty_graphics = name.contains("kitty") || name.contains("ghostty");
+    if kitty_graphics && passthrough() {
+        return Protocol::Kitty;
+    }
+    if features.split(',').any(|f| f.trim() == "sixel") {
+        return Protocol::Sixel;
+    }
+    Protocol::Ansi
+}
+
 fn auto_detect(term: &CellSize) -> Protocol {
     let tmux = in_tmux();
-    // Inside tmux these variables describe the terminal tmux was started
-    // from, and `TERM` / `TERM_PROGRAM` describe tmux itself.
+    if tmux {
+        if let Some((name, features)) = tmux_client() {
+            return tmux_protocol(&name, &features, tmux_passthrough);
+        }
+    }
+    // Inside a tmux too old to say what is attached, these variables still
+    // describe the terminal tmux was started from.
     let kitty = env::var_os("KITTY_WINDOW_ID").is_some()
         || env::var("TERM").map(|t| t == "xterm-kitty").unwrap_or(false);
     let ghostty_around_tmux = tmux && env::var_os("GHOSTTY_RESOURCES_DIR").is_some();
@@ -51,8 +84,7 @@ fn auto_detect(term: &CellSize) -> Protocol {
         if tmux_passthrough() {
             return Protocol::Kitty;
         }
-        // No way through to the terminal: whatever tmux itself can draw.
-        return if term.sixel { Protocol::Sixel } else { Protocol::Ansi };
+        return Protocol::Ansi;
     }
     if kitty {
         return Protocol::Kitty;
@@ -73,4 +105,21 @@ fn auto_detect(term: &CellSize) -> Protocol {
         return Protocol::Sixel;
     }
     Protocol::Ansi
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inside_tmux_the_attached_terminal_decides() {
+        let features = "256,RGB,bpaste,clipboard,sync,title";
+        // Kitty graphics need the passthrough; without it, half-blocks.
+        assert_eq!(tmux_protocol("xterm-ghostty", features, || true), Protocol::Kitty);
+        assert_eq!(tmux_protocol("xterm-ghostty", features, || false), Protocol::Ansi);
+        assert_eq!(tmux_protocol("xterm-kitty", features, || true), Protocol::Kitty);
+        // Sixel only when the client has it, not because tmux was built with it.
+        assert_eq!(tmux_protocol("foot", "256,RGB,sixel,sync", || false), Protocol::Sixel);
+        assert_eq!(tmux_protocol("xterm-256color", features, || true), Protocol::Ansi);
+    }
 }

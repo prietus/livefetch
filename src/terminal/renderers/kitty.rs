@@ -213,15 +213,32 @@ fn command(out: &mut dyn Write, tmux: bool, keys: &str, payload: &[u8]) -> Resul
     Ok(())
 }
 
+fn encode_png(frame: &PreparedFrame) -> Option<Vec<u8>> {
+    use image::codecs::png::{CompressionType, FilterType as PngFilter, PngEncoder};
+    use image::ImageEncoder;
+    let mut out = Vec::new();
+    PngEncoder::new_with_quality(&mut out, CompressionType::Fast, PngFilter::Adaptive)
+        .write_image(&frame.rgba, frame.w, frame.h, image::ExtendedColorType::Rgba8)
+        .ok()?;
+    Some(out)
+}
+
 fn transmit_data(out: &mut dyn Write, tmux: bool, id: u32, frame: &PreparedFrame) -> Result<()> {
-    // a=t = transmit only, f=32 = RGBA, t=d = direct (base64 payload).
-    let payload = base64::engine::general_purpose::STANDARD.encode(&frame.rgba);
+    // a=t = transmit only, t=d = direct (base64 payload). Straight to the
+    // terminal the pixels go as they are (f=32); through tmux's passthrough,
+    // which is slow, they go as a PNG (f=100), many times smaller.
+    let png = if tmux { encode_png(frame) } else { None };
+    let format = match &png {
+        Some(_) => "f=100".to_string(),
+        None => format!("f=32,s={},v={}", frame.w, frame.h),
+    };
+    let payload = base64::engine::general_purpose::STANDARD.encode(png.as_deref().unwrap_or(&frame.rgba));
     let mut chunks = payload.as_bytes().chunks(4096).peekable();
     let mut first = true;
     while let Some(chunk) = chunks.next() {
         let more = if chunks.peek().is_some() { 1 } else { 0 };
         let keys = if first {
-            format!("a=t,f=32,t=d,s={},v={},i={id},q=2,m={more}", frame.w, frame.h)
+            format!("a=t,{format},t=d,i={id},q=2,m={more}")
         } else {
             format!("m={more},q=2")
         };

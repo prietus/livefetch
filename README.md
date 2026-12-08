@@ -262,9 +262,13 @@ always safe. The system info is gathered on a second thread meanwhile.
 
 ## tmux
 
-- **Sixel**: works when tmux was built with sixel support and the terminal around it has it (tmux 3.4+).
-- **Kitty / Ghostty**: needs `set -g allow-passthrough on` in `tmux.conf`. The logo is then drawn with Kitty's Unicode placeholders, so it scrolls and moves with the pane like text. Without passthrough livefetch falls back to sixel or coloured half-blocks.
-- Animations are limited to 200 frames inside tmux.
+Inside tmux livefetch asks tmux which terminal is attached and draws for that one:
+
+- **Sixel terminals** (foot, xterm…): sixel, through tmux's own sixel support (tmux 3.4+ built with it). tmux repaints the picture on every frame, so animations flicker a little; `--no-animate` or `--loops 1` keep it calm.
+- **Kitty / Ghostty**: needs `set -g allow-passthrough on` in `tmux.conf`. The logo is then drawn with Kitty's Unicode placeholders, so it scrolls and moves with the pane like text.
+- **Anything else**, or Kitty / Ghostty without the passthrough: the animated ASCII logo.
+
+Animations are limited to 200 frames inside tmux.
 
 ## Platform support
 
