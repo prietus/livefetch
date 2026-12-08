@@ -295,8 +295,8 @@ binaries for Linux x86_64 and macOS aarch64 (Apple Silicon), and attaches
 them — plus SHA-256 checksums — to a GitHub Release.
 
 ```sh
-git tag v0.2.1
-git push origin v0.2.1
+git tag v0.3.0
+git push origin v0.3.0
 ```
 
 ## License
