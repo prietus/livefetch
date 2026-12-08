@@ -102,6 +102,7 @@ livefetch --reveal type                 # or `cascade`
 livefetch --border rounded --gradient --icons
 livefetch --logo-shape hexagon             # the plate behind the logo: circle, squircle,
 livefetch --logo-shape none                #   hexagon, shield, ring, or none (just the mark)
+livefetch --logo debian --effect signature # the move that suits each logo
 livefetch --particles snow
 
 # A small live dashboard: the clock and your own modules, updated every second
@@ -144,10 +145,10 @@ livefetch --image logo.gif --chroma '#ffffff' --chroma-tolerance 32
 | `--modules <a,b,c>` | Override the module list (wins over `--detail`). |
 | `--list-modules` | Print every available module + description. |
 | `--logo <NAME>` | Built-in distro logo when no `--image` is given. `auto` (default), `none`, or any name from `--list-logos`. Distros with an image logo but no ASCII art of their own (Rocky, Alma, Garuda, FreeBSD…) get the penguin on terminals without graphics. |
-| `--effect <NAME>` | Animation for a still picture: `spin`, `flip` (full turn showing the back), `pulse`, `float`, `glitch`, `rainbow`, `shine`, `wave` (ripples like a flag), `bounce` (a hop with a squash on landing), or `none`. Plays one loop unless `--loops`, `--duration` or `--live` say otherwise. The built-in image logo uses `spin` by default; a static `--image` stays still unless you give an effect or one of those three flags (which imply `spin`). Already-animated images are left as they are. The ASCII logo knows `shine` (its default), `rainbow`, `wave`, `glitch`, `matrix` and `type`; other names give it `shine`, and `none` turns it off. |
+| `--effect <NAME>` | Animation for a still picture: `spin`, `flip` (full turn showing the back), `pulse`, `float`, `glitch`, `rainbow`, `shine`, `wave` (ripples like a flag), `bounce` (a hop with a squash on landing), `rotate` (turns like a wheel), `swing` (rocks on its base), `rise` (sinks and rises again), `heartbeat`, `lean` (leans back and takes its time), `signature`, or `none`. `signature` picks the move that suits the built-in logo: Debian, NixOS, Ubuntu, Fedora and Void turn, Arch and Alpine rise, the penguin and the BSD mascots rock, Raspberry Pi beats, Slackware leans back, Kali glitches, and the rest wave; other pictures spin. Plays one loop unless `--loops`, `--duration` or `--live` say otherwise. The built-in image logo uses `spin` by default; a static `--image` stays still unless you give an effect or one of those three flags (which imply `spin`). Already-animated images are left as they are. The ASCII logo knows `shine` (its default), `rainbow`, `wave`, `glitch`, `matrix` and `type`; other names give it `shine`, and `none` turns it off. |
 | `--reveal <none\|cascade\|type>` | Entrance of the system info: line by line, or typed out. Default `none`. |
 | `--export <FILE>` | Save the output as an animated `.webp` / `.gif` (one loop of the logo) or a still `.png` instead of printing it. Uses a built-in font and colour scheme, so it looks the same everywhere. |
-| `--logo-shape <circle\|squircle\|hexagon\|shield\|ring\|none>` | The plate behind the built-in image logo. `ring` keeps only the rim and `none` drops the plate, leaving the mark in the distro's colour. Each shape has its own default effect (`circle`, `hexagon` and `ring` spin, `squircle` flips, `shield` shines, `none` waves); `--effect` overrides it. Ignored for `--image`, your own logo files and the macOS logo. |
+| `--logo-shape <circle\|squircle\|hexagon\|shield\|ring\|none>` | The plate behind the built-in image logo. `ring` keeps only the rim and `none` drops the plate, leaving the mark in the distro's colour. Each shape has its own default effect (`circle`, `hexagon` and `ring` spin, `squircle` flips, `shield` shines, `none` plays the logo's `signature`); `--effect` overrides it. Ignored for `--image`, your own logo files and the macOS logo. |
 | `--particles <snow\|rain\|sparks>` | Particles drifting over the logo, on top of any effect. On the ASCII logo they are characters (`*`, `|`, `+`). Plays two loops (three on ASCII) unless told otherwise. |
 | `--icons [on\|only]` | Nerd Font icons before the labels (`on`, also plain `--icons`) or instead of them (`only`). Needs a Nerd Font in your terminal. |
 | `--gradient [#RRGGBB,#RRGGBB]` | Fade the label colour from the first line to the last. Plain `--gradient` starts at the accent colour. |
@@ -306,8 +307,8 @@ binaries for Linux x86_64 and macOS aarch64 (Apple Silicon), and attaches
 them — plus SHA-256 checksums — to a GitHub Release.
 
 ```sh
-git tag v0.3.2
-git push origin v0.3.2
+git tag v0.3.3
+git push origin v0.3.3
 ```
 
 ## License

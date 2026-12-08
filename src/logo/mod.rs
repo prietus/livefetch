@@ -60,6 +60,7 @@ impl Logo {
 pub static ALL: &[&Logo] = &[
     &ARCH, &UBUNTU, &DEBIAN, &FEDORA, &MINT, &POP, &MANJARO, &OPENSUSE, &ALPINE,
     &NIXOS, &ENDEAVOUROS, &ARTIX, &GENTOO, &VOID, &KALI, &MACOS, &WINDOWS, &TUX,
+    &SLACKWARE,
 ];
 
 /// Logo names to try, best match first, for the `--logo` setting: nothing

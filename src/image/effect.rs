@@ -35,6 +35,19 @@ pub enum Effect {
     Bounce,
     /// ASCII logo only: written out character by character.
     Type,
+    /// Turn in the plane, like a wheel.
+    Rotate,
+    /// Rock from side to side on its base.
+    Swing,
+    /// Sink into the ground and rise again.
+    Rise,
+    /// Two quick beats and a rest.
+    Heartbeat,
+    /// Lean back lazily, stay there a while, straighten up.
+    Lean,
+    /// The move that suits the built-in logo: Debian's swirl turns, Arch's
+    /// peak rises, the penguin rocks... Other pictures spin.
+    Signature,
 }
 
 impl Effect {
@@ -47,7 +60,7 @@ impl Effect {
             .copied()
             .ok_or_else(|| {
                 anyhow!(
-                    "effect expects none|spin|flip|pulse|float|glitch|rainbow|shine|wave|bounce|matrix|type"
+                    "effect expects none|spin|flip|pulse|float|glitch|rainbow|shine|wave|bounce|rotate|swing|rise|heartbeat|lean|signature|matrix|type"
                 )
             })
     }
@@ -67,7 +80,7 @@ pub fn apply(asset: &mut ImageAsset, effect: Effect) -> bool {
         Effect::None => return false,
         // `matrix` and `type` only exist for the ASCII logo; pictures get
         // the default.
-        Effect::Spin | Effect::Matrix | Effect::Type => (
+        Effect::Spin | Effect::Matrix | Effect::Type | Effect::Signature => (
             // Half a turn per loop: |cos| squeezes the width to an edge and back.
             placed(&img, 36, |t| ((PI * t).cos().abs().max(0.04), 1.0, 0.0)),
             40,
@@ -89,6 +102,33 @@ pub fn apply(asset: &mut ImageAsset, effect: Effect) -> bool {
         Effect::Shine => (shine(&img, 30), 35),
         Effect::Wave => (wave(&img, 36), 45),
         Effect::Bounce => (placed(&img, 44, bounce), 30),
+        Effect::Rotate => (rotate(&img, 48), 40),
+        Effect::Swing => (swing(&img, 44), 40),
+        Effect::Lean => (lean(&img, 56), 45),
+        Effect::Rise => (
+            placed(&img, 44, |t| {
+                let ease = |u: f32| u * u * (3.0 - 2.0 * u);
+                // Down in a quarter of the loop, up in half, then standing.
+                let sy = if t < 0.25 {
+                    1.0 - 0.94 * ease(t / 0.25)
+                } else if t < 0.75 {
+                    0.06 + 0.94 * ease((t - 0.25) / 0.5)
+                } else {
+                    1.0
+                };
+                // Anchored to the bottom of the canvas.
+                (1.0, sy, (1.0 - sy) / 2.0)
+            }),
+            35,
+        ),
+        Effect::Heartbeat => (
+            placed(&img, 36, |t| {
+                let beat = |at: f32| (-((t - at) / 0.045).powi(2)).exp();
+                let s = 0.86 + 0.14 * beat(0.16) + 0.09 * beat(0.36);
+                (s, s, 0.0)
+            }),
+            35,
+        ),
     };
 
     asset.frames = frames
@@ -138,6 +178,103 @@ fn scale_onto_canvas(pre: &RgbaImage, sx: f32, sy: f32, dy: f32) -> RgbaImage {
     let y = (h - fh) as i64 / 2 + (h as f32 * dy).round() as i64;
     image::imageops::replace(&mut canvas, &scaled, x, y);
     canvas
+}
+
+/// The premultiplied picture turned by `angle` (radians, clockwise) around
+/// `pivot` and scaled by `scale` about the same point.
+fn turned(pre: &RgbaImage, angle: f32, scale: f32, pivot: (f32, f32)) -> RgbaImage {
+    let (w, h) = pre.dimensions();
+    let (sin, cos) = angle.sin_cos();
+    let mut out = RgbaImage::new(w, h);
+    let at = |x: i64, y: i64| -> [f32; 4] {
+        if x < 0 || y < 0 || x >= w as i64 || y >= h as i64 {
+            return [0.0; 4];
+        }
+        pre.get_pixel(x as u32, y as u32).0.map(f32::from)
+    };
+    for y in 0..h {
+        for x in 0..w {
+            // Where this pixel comes from in the unturned picture.
+            let (dx, dy) = (x as f32 + 0.5 - pivot.0, y as f32 + 0.5 - pivot.1);
+            let sx = (dx * cos + dy * sin) / scale + pivot.0 - 0.5;
+            let sy = (-dx * sin + dy * cos) / scale + pivot.1 - 0.5;
+            let (x0, y0) = (sx.floor(), sy.floor());
+            let (fx, fy) = (sx - x0, sy - y0);
+            let (x0, y0) = (x0 as i64, y0 as i64);
+            let (a, b, c, d) = (at(x0, y0), at(x0 + 1, y0), at(x0, y0 + 1), at(x0 + 1, y0 + 1));
+            let mut p = [0u8; 4];
+            for i in 0..4 {
+                let top = a[i] + (b[i] - a[i]) * fx;
+                let bottom = c[i] + (d[i] - c[i]) * fx;
+                p[i] = (top + (bottom - top) * fy).round() as u8;
+            }
+            out.put_pixel(x, y, image::Rgba(p));
+        }
+    }
+    out
+}
+
+/// A full turn in the plane, like a wheel. The picture is shrunk just
+/// enough that nothing leaves the canvas on the way round.
+fn rotate(img: &RgbaImage, count: usize) -> Vec<RgbaImage> {
+    let (w, h) = img.dimensions();
+    let centre = (w as f32 / 2.0, h as f32 / 2.0);
+    let reach = img
+        .enumerate_pixels()
+        .filter(|(_, _, p)| p.0[3] > 8)
+        .map(|(x, y, _)| (x as f32 + 0.5 - centre.0).hypot(y as f32 + 0.5 - centre.1))
+        .fold(0.0, f32::max);
+    let room = centre.0.min(centre.1) - 1.0;
+    let scale = if reach > room { room / reach } else { 1.0 };
+    let mut pre = img.clone();
+    premultiply(&mut pre);
+    (0..count)
+        .map(|i| {
+            let mut frame = turned(&pre, 2.0 * PI * i as f32 / count as f32, scale, centre);
+            unpremultiply(&mut frame);
+            frame
+        })
+        .collect()
+}
+
+/// Rocking from side to side on its base, twice, like a penguin's waddle.
+fn swing(img: &RgbaImage, count: usize) -> Vec<RgbaImage> {
+    let (w, h) = img.dimensions();
+    let pivot = (w as f32 / 2.0, h as f32 * 0.98);
+    let mut pre = img.clone();
+    premultiply(&mut pre);
+    (0..count)
+        .map(|i| {
+            let angle = 8f32.to_radians() * (4.0 * PI * i as f32 / count as f32).sin();
+            let mut frame = turned(&pre, angle, 0.82, pivot);
+            unpremultiply(&mut frame);
+            frame
+        })
+        .collect()
+}
+
+/// Leaning back on its base, unhurried: over, a long rest, and upright again.
+fn lean(img: &RgbaImage, count: usize) -> Vec<RgbaImage> {
+    let (w, h) = img.dimensions();
+    let pivot = (w as f32 / 2.0, h as f32 * 0.98);
+    let mut pre = img.clone();
+    premultiply(&mut pre);
+    let ease = |u: f32| u * u * (3.0 - 2.0 * u);
+    (0..count)
+        .map(|i| {
+            let t = i as f32 / count as f32;
+            let over = if t < 0.3 {
+                ease(t / 0.3)
+            } else if t < 0.7 {
+                1.0
+            } else {
+                ease((1.0 - t) / 0.3)
+            };
+            let mut frame = turned(&pre, -14f32.to_radians() * over, 0.82, pivot);
+            unpremultiply(&mut frame);
+            frame
+        })
+        .collect()
 }
 
 /// Where the picture is at moment `t` (0..1) of a hop in place: crouch,
@@ -526,6 +663,48 @@ mod tests {
             assert_eq!(a.frames[0].rgba, original, "{effect:?}");
             assert!(a.frames.iter().any(|f| f.rgba != original), "{effect:?} never moves");
         }
+    }
+
+    #[test]
+    fn new_moves_start_from_rest_and_stay_on_the_canvas() {
+        // An off-centre block, so every move changes the picture.
+        let mut img = RgbaImage::new(40, 40);
+        for y in 6..30 {
+            for x in 4..36 {
+                img.put_pixel(x, y, image::Rgba([200, 60, 20, 255]));
+            }
+        }
+        let ink = |f: &RgbaImage| f.pixels().filter(|p| p.0[3] > 128).count();
+        for effect in [Effect::Rotate, Effect::Swing, Effect::Rise, Effect::Heartbeat, Effect::Lean] {
+            let mut asset = ImageAsset {
+                kind: super::super::SourceKind::Static,
+                frames: vec![Frame { width: 40, height: 40, rgba: img.clone().into_raw(), delay: Duration::ZERO }],
+                raw: Vec::new(),
+            };
+            assert!(apply(&mut asset, effect));
+            assert!(asset.frames.len() > 20, "{effect:?}");
+            let frames: Vec<RgbaImage> = asset
+                .frames
+                .iter()
+                .map(|f| RgbaImage::from_raw(f.width, f.height, f.rgba.clone()).unwrap())
+                .collect();
+            assert!(frames.iter().all(|f| f.dimensions() == (40, 40) && ink(f) > 0), "{effect:?}");
+            assert!(frames.iter().any(|f| f != &frames[0]), "{effect:?} does not move");
+        }
+    }
+
+    #[test]
+    fn rotating_keeps_the_whole_picture_in_view() {
+        let mut img = RgbaImage::new(40, 40);
+        for p in img.pixels_mut() {
+            *p = image::Rgba([10, 200, 90, 255]);
+        }
+        // A full square has corners that would leave the canvas: it is
+        // shrunk, so the turned frames keep (roughly) the same amount of ink.
+        let frames = rotate(&img, 8);
+        let ink = |f: &RgbaImage| f.pixels().map(|p| p.0[3] as u32).sum::<u32>() as f32;
+        let (upright, diagonal) = (ink(&frames[0]), ink(&frames[1]));
+        assert!((upright - diagonal).abs() / upright < 0.06, "{upright} vs {diagonal}");
     }
 
     #[test]

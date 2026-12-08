@@ -160,13 +160,21 @@ fn main() -> Result<()> {
             // through its own frames.
             if asset.frames.len() == 1 {
                 let fitting = match source {
-                    Source::Emblem(_) => cfg.logo_shape.default_effect(),
+                    Source::Emblem(name) => cfg.logo_shape.effect_for(name),
                     Source::File(_) => image::Effect::Spin,
                 };
                 cfg.effect = cfg.effect.or(Some(fitting));
             } else if !cfg.live && cfg.loops.is_none() && cfg.duration.is_none() {
                 cfg.loops = Some(1);
             }
+        }
+
+        // `signature` stands for whatever suits the logo being drawn.
+        if cfg.effect == Some(image::Effect::Signature) {
+            cfg.effect = Some(match source {
+                Source::Emblem(name) => logo::emblem::signature(name),
+                Source::File(_) => image::Effect::Spin,
+            });
         }
 
         // Still pictures: asking for an effect and asking for playback imply

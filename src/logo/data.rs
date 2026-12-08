@@ -200,6 +200,34 @@ pub static ALPINE: Logo = mono!("alpine", 36, "\x1b[1;34m", [
     "      `osss/     -ddddddddddddh+`     ",
 ]);
 
+pub static SLACKWARE: Logo = Logo {
+    name: "slackware",
+    width: 44,
+    lines: &[
+        concat!("\x1b[1;34m", "                  :::::::                   ", "\x1b[0m"),
+        concat!("\x1b[1;34m", "            :::::::::::::::::::             ", "\x1b[0m"),
+        concat!("\x1b[1;34m", "         :::::::::::::::::::::::::          ", "\x1b[0m"),
+        concat!("\x1b[1;34m", "       ::::::::", "\x1b[1;37m", "cllcccccllllllll", "\x1b[1;34m", "::::::       ", "\x1b[0m"),
+        concat!("\x1b[1;34m", "    :::::::::", "\x1b[1;37m", "lc               dc", "\x1b[1;34m", ":::::::     ", "\x1b[0m"),
+        concat!("\x1b[1;34m", "   ::::::::", "\x1b[1;37m", "cl   clllccllll    oc", "\x1b[1;34m", ":::::::::   ", "\x1b[0m"),
+        concat!("\x1b[1;34m", "  :::::::::", "\x1b[1;37m", "o   lc", "\x1b[1;34m", "::::::::", "\x1b[1;37m", "co   oc", "\x1b[1;34m", "::::::::::  ", "\x1b[0m"),
+        concat!("\x1b[1;34m", " ::::::::::", "\x1b[1;37m", "o    cccclc", "\x1b[1;34m", ":::::", "\x1b[1;37m", "clcc", "\x1b[1;34m", ":::::::::::: ", "\x1b[0m"),
+        concat!("\x1b[1;34m", " :::::::::::", "\x1b[1;37m", "lc        cclccclc", "\x1b[1;34m", "::::::::::::: ", "\x1b[0m"),
+        concat!("\x1b[1;34m", "::::::::::::::", "\x1b[1;37m", "lcclcc          lc", "\x1b[1;34m", "::::::::::::", "\x1b[0m"),
+        concat!("\x1b[1;34m", "::::::::::", "\x1b[1;37m", "cclcc", "\x1b[1;34m", ":::::", "\x1b[1;37m", "lccclc     oc", "\x1b[1;34m", ":::::::::::", "\x1b[0m"),
+        concat!("\x1b[1;34m", "::::::::::", "\x1b[1;37m", "o    l", "\x1b[1;34m", "::::::::::", "\x1b[1;37m", "l    lc", "\x1b[1;34m", ":::::::::::", "\x1b[0m"),
+        concat!("\x1b[1;34m", " :::::", "\x1b[1;37m", "cll", "\x1b[1;34m", ":", "\x1b[1;37m", "o     clcllcccll     o", "\x1b[1;34m", "::::::::::: ", "\x1b[0m"),
+        concat!("\x1b[1;34m", " :::::", "\x1b[1;37m", "occ", "\x1b[1;34m", ":", "\x1b[1;37m", "o                  clc", "\x1b[1;34m", "::::::::::: ", "\x1b[0m"),
+        concat!("\x1b[1;34m", "  ::::", "\x1b[1;37m", "ocl", "\x1b[1;34m", ":", "\x1b[1;37m", "ccslclccclclccclclc", "\x1b[1;34m", ":::::::::::::  ", "\x1b[0m"),
+        concat!("\x1b[1;34m", "   :::", "\x1b[1;37m", "oclcccccccccccccllllllllllllll", "\x1b[1;34m", ":::::   ", "\x1b[0m"),
+        concat!("\x1b[1;34m", "    ::", "\x1b[1;37m", "lcc1lcccccccccccccccccccccccco", "\x1b[1;34m", "::::    ", "\x1b[0m"),
+        concat!("\x1b[1;34m", "      ::::::::::::::::::::::::::::::::      ", "\x1b[0m"),
+        concat!("\x1b[1;34m", "        ::::::::::::::::::::::::::::        ", "\x1b[0m"),
+        concat!("\x1b[1;34m", "           ::::::::::::::::::::::           ", "\x1b[0m"),
+        concat!("\x1b[1;34m", "                ::::::::::::                ", "\x1b[0m"),
+    ],
+};
+
 pub static NIXOS: Logo = Logo {
     name: "nixos",
     width: 40,

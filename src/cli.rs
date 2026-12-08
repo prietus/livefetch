@@ -67,7 +67,8 @@ pub struct Args {
     /// or `--live` say otherwise. The built-in image logo spins by default; a
     /// static `--image` spins when one of those three flags is given. The
     /// ASCII logo knows `shine` (default), `rainbow`, `wave`, `glitch`,
-    /// `matrix` and `type`.
+    /// `matrix` and `type`. `signature` plays the move that suits the
+    /// built-in logo.
     #[arg(long, value_enum)]
     pub effect: Option<crate::image::Effect>,
 

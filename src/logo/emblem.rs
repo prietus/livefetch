@@ -62,6 +62,7 @@ static EMBLEMS: &[Emblem] = &[
     emblem!("macos"),
     emblem!("windows", 0, 120, 212),
     emblem!("tux", 60, 60, 66),
+    emblem!("slackware", 70, 90, 170),
     // Distros without ASCII art of their own (the penguin stands in there).
     emblem!("almalinux", 15, 66, 102),
     emblem!("archcraft", 98, 174, 122),
@@ -85,7 +86,6 @@ static EMBLEMS: &[Emblem] = &[
     emblem!("raspbian", 197, 26, 74),
     emblem!("rhel", 220, 20, 20),
     emblem!("rocky", 16, 185, 129),
-    emblem!("slackware", 70, 90, 170),
     emblem!("solus", 82, 148, 226),
     emblem!("tails", 86, 52, 125),
     emblem!("trisquel", 0, 86, 160),
@@ -112,7 +112,8 @@ pub enum LogoShape {
     Shield,
     /// Only the rim of the disc, the mark in the distro's colour inside
     Ring,
-    /// No plate: just the mark, in the distro's colour
+    /// No plate: just the mark, in the distro's colour, moving the way
+    /// that suits it
     None,
 }
 
@@ -138,6 +139,15 @@ impl LogoShape {
             LogoShape::Squircle => Effect::Flip,
             LogoShape::Shield => Effect::Shine,
             LogoShape::None => Effect::Wave,
+        }
+    }
+
+    /// The effect for the logo `name` on this plate when none is asked
+    /// for: the bare mark moves the way that suits it.
+    pub fn effect_for(self, name: &str) -> crate::image::Effect {
+        match self {
+            LogoShape::None => signature(name),
+            _ => self.default_effect(),
         }
     }
 
@@ -201,6 +211,27 @@ impl LogoShape {
             }
             LogoShape::None => 1.0,
         }
+    }
+}
+
+/// The move that suits each logo: what `--effect signature` plays.
+pub fn signature(name: &str) -> crate::image::Effect {
+    use crate::image::Effect;
+    match name {
+        // Swirls, wheels and rings turn.
+        "debian" | "nixos" | "ubuntu" | "kubuntu" | "void" | "fedora" | "centos" => Effect::Rotate,
+        // Peaks and mountains rise.
+        "arch" | "alpine" | "archcraft" | "arcolinux" | "artix" => Effect::Rise,
+        // Creatures rock on their feet.
+        "tux" | "freebsd" | "openbsd" | "puppy" | "parrot" => Effect::Swing,
+        "raspbian" => Effect::Heartbeat,
+        // Slack: leans back and takes its time.
+        "slackware" => Effect::Lean,
+        "kali" | "tails" => Effect::Glitch,
+        // Blocks and tiles turn over.
+        "manjaro" | "windows" => Effect::Flip,
+        "macos" => Effect::Shine,
+        _ => Effect::Wave,
     }
 }
 
@@ -320,6 +351,20 @@ mod tests {
                 assert_eq!(shape.distance(0.3, t), shape.distance(-0.3, t), "{shape:?}");
             }
         }
+    }
+
+    #[test]
+    fn signatures_are_real_effects_and_the_bare_mark_uses_them() {
+        use crate::image::Effect;
+        for name in names() {
+            let effect = signature(name);
+            assert!(!matches!(effect, Effect::Signature | Effect::None | Effect::Matrix | Effect::Type), "{name}");
+            assert_eq!(LogoShape::None.effect_for(name), effect);
+            assert_eq!(LogoShape::Circle.effect_for(name), Effect::Spin);
+        }
+        assert_eq!(signature("debian"), Effect::Rotate);
+        assert_eq!(signature("arch"), Effect::Rise);
+        assert_eq!(signature("tux"), Effect::Swing);
     }
 
     #[test]
