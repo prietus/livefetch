@@ -62,6 +62,178 @@ impl Reveal {
     }
 }
 
+/// Where the logo sits relative to the info.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum LogoPosition {
+    Left,
+    Right,
+    Top,
+}
+
+impl LogoPosition {
+    pub fn parse(s: &str) -> Result<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "left" => Ok(LogoPosition::Left),
+            "right" => Ok(LogoPosition::Right),
+            "top" => Ok(LogoPosition::Top),
+            _ => Err(anyhow::anyhow!("logo_position expects left|right|top")),
+        }
+    }
+}
+
+/// Look of the colour swatches drawn by the `colors` module.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum Swatch {
+    Blocks,
+    Dots,
+    Bars,
+    None,
+}
+
+impl Swatch {
+    pub fn parse(s: &str) -> Result<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "blocks" => Ok(Swatch::Blocks),
+            "dots" => Ok(Swatch::Dots),
+            "bars" => Ok(Swatch::Bars),
+            "none" => Ok(Swatch::None),
+            _ => Err(anyhow::anyhow!("swatch expects blocks|dots|bars|none")),
+        }
+    }
+}
+
+/// Top-left cells of the logo and of the info, and the size of the whole.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Placement {
+    pub logo: (u16, u16),
+    pub info: (u16, u16),
+    pub cols: u16,
+    pub rows: u16,
+}
+
+/// Arrange a logo of `logo` (cols, rows) cells and an info block of `info`
+/// (cols, rows) cells. A logo of zero columns means there is none.
+pub fn place(position: LogoPosition, gap: u16, logo: (u16, u16), info: (u16, u16)) -> Placement {
+    if logo.0 == 0 {
+        return Placement { logo: (0, 0), info: (0, 0), cols: info.0, rows: info.1.max(1) };
+    }
+    let side_by_side = (logo.0 + gap + info.0, logo.1.max(info.1).max(1));
+    match position {
+        LogoPosition::Left => Placement {
+            logo: (0, 0),
+            info: (logo.0 + gap, 0),
+            cols: side_by_side.0,
+            rows: side_by_side.1,
+        },
+        LogoPosition::Right => Placement {
+            logo: (info.0 + gap, 0),
+            info: (0, 0),
+            cols: side_by_side.0,
+            rows: side_by_side.1,
+        },
+        LogoPosition::Top => {
+            let spacer = gap.min(1);
+            Placement {
+                logo: (0, 0),
+                info: (0, logo.1 + spacer),
+                cols: logo.0.max(info.0),
+                rows: (logo.1 + spacer + info.1).max(1),
+            }
+        }
+    }
+}
+
+/// Number of printable characters in an SGR-styled line.
+pub fn visible_len(line: &str) -> usize {
+    let mut width = 0;
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            for d in chars.by_ref() {
+                if d.is_ascii_alphabetic() {
+                    break;
+                }
+            }
+        } else {
+            width += 1;
+        }
+    }
+    width
+}
+
+/// Renderers paint from the saved cursor position (`ESC 8`). This writer
+/// follows every restore with a move, so a renderer that knows nothing about
+/// layout can be put anywhere.
+struct Shifted<'a> {
+    inner: &'a mut dyn Write,
+    shift: Vec<u8>,
+    /// The last chunk ended in an ESC that may be the start of `ESC 8`.
+    pending_esc: bool,
+}
+
+fn shifted(inner: &mut dyn Write, (col, row): (u16, u16)) -> Shifted<'_> {
+    let mut shift = Vec::new();
+    if row > 0 {
+        shift.extend_from_slice(format!("\x1b[{row}B").as_bytes());
+    }
+    if col > 0 {
+        shift.extend_from_slice(format!("\x1b[{col}C").as_bytes());
+    }
+    Shifted { inner, shift, pending_esc: false }
+}
+
+impl Write for Shifted<'_> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        if self.shift.is_empty() {
+            return self.inner.write(buf);
+        }
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        let mut start = 0;
+        if self.pending_esc {
+            self.pending_esc = false;
+            self.inner.write_all(b"\x1b")?;
+            if buf[0] == b'8' {
+                self.inner.write_all(b"8")?;
+                self.inner.write_all(&self.shift)?;
+                start = 1;
+            }
+        }
+        let mut i = start;
+        while i < buf.len() {
+            if buf[i] == 0x1b {
+                match buf.get(i + 1) {
+                    Some(b'8') => {
+                        self.inner.write_all(&buf[start..i + 2])?;
+                        self.inner.write_all(&self.shift)?;
+                        i += 2;
+                        start = i;
+                        continue;
+                    }
+                    Some(_) => {}
+                    None => {
+                        self.inner.write_all(&buf[start..i])?;
+                        self.pending_esc = true;
+                        return Ok(buf.len());
+                    }
+                }
+            }
+            i += 1;
+        }
+        self.inner.write_all(&buf[start..])?;
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        if self.pending_esc {
+            self.pending_esc = false;
+            self.inner.write_all(b"\x1b")?;
+        }
+        self.inner.flush()
+    }
+}
+
 /// The first `max` printable characters of an SGR-styled line (escape
 /// sequences are kept and don't count), and whether that is the whole line.
 fn truncate_visible(line: &str, max: usize) -> (String, bool) {
@@ -96,7 +268,7 @@ pub fn run(
     cell: terminal::CellSize,
 ) -> Result<()> {
     let accent = accent_sgr(cfg.accent, image.as_ref(), truecolor_env());
-    let mut info_lines = format_info(&info::collect(&cfg), &accent);
+    let mut info_lines = format_info(&info::collect(&cfg), &accent, &cfg);
     let info_rows = info_lines.len() as u16;
 
     let image_cols = if image.is_some() && proto != Protocol::None {
@@ -106,17 +278,23 @@ pub fn run(
     } else {
         0
     };
-    let gutter: u16 = if image_cols > 0 { 2 } else { 0 };
-    let info_col = image_cols + gutter;
+    let side_by_side = cfg.logo_position != LogoPosition::Top;
+    // Beside the logo the gap can only take what the window has to spare.
+    let gap = if side_by_side {
+        cfg.gap.min(cell.cols.saturating_sub(image_cols + 10))
+    } else {
+        cfg.gap
+    };
 
     let image_rows = if let Some(asset) = &image {
-        compute_image_rows(asset, image_cols, cell.cell_px.unwrap_or((8, 16)), info_rows)
+        // Next to the info the picture area is at least as tall as the text.
+        let beside = if side_by_side { info_rows } else { 0 };
+        compute_image_rows(asset, image_cols, cell.cell_px.unwrap_or((8, 16)), beside)
     } else if let Some(l) = ascii_logo {
         l.height()
     } else {
         0
     };
-    let total_rows = info_rows.max(image_rows).max(1);
 
     let mut stdout = io::stdout().lock();
     let interactive = {
@@ -126,11 +304,23 @@ pub fn run(
     if interactive {
         // A line longer than the window would wrap onto the row below and
         // run over the logo; cut it at the right edge instead.
-        let room = cell.cols.saturating_sub(info_col) as usize;
+        let taken = if side_by_side && image_cols > 0 { image_cols + gap } else { 0 };
+        let room = cell.cols.saturating_sub(taken) as usize;
         for line in &mut info_lines {
             *line = truncate_visible(line, room).0;
         }
     }
+    let info_width = info_lines.iter().map(|l| visible_len(l)).max().unwrap_or(0) as u16;
+    let placed = place(cfg.logo_position, gap, (image_cols, image_rows), (info_width, info_rows));
+    let total_rows = placed.rows;
+    let logo_at = placed.logo;
+    // With the logo to the right, clearing to the end of the line would wipe
+    // it: clear only the info's own columns.
+    let info_area = InfoArea {
+        origin: placed.info,
+        rows: info_rows,
+        width: (logo_at.0 > 0).then_some(info_width),
+    };
 
     // Reserve vertical space and save the top-left anchor (DECSC). Every
     // subsequent paint restores to it (DECRC) and moves relative.
@@ -147,7 +337,7 @@ pub fn run(
     let mut reveal = (cfg.reveal != Reveal::None && cfg.animate && interactive)
         .then(|| (cfg.reveal, Instant::now()));
     if reveal.is_none() {
-        paint_info(&mut stdout, &info_lines, info_col, info_rows)?;
+        paint_info(&mut stdout, &info_lines, info_area)?;
         stdout.flush()?;
     }
 
@@ -173,10 +363,10 @@ pub fn run(
     if let Some(r) = renderer.as_mut() {
         let wants_play = cfg.live || cfg.loops.is_some() || cfg.duration.is_some();
         if wants_play && cfg.animate && r.frame_count() > 1 && cfg.loops != Some(0) {
-            let delay = r.render_frame(&mut stdout, 0)?;
+            let delay = r.render_frame(&mut shifted(&mut stdout, logo_at), 0)?;
             next_frame_at = Some(Instant::now() + delay);
         } else {
-            r.render_rest(&mut stdout)?;
+            r.render_rest(&mut shifted(&mut stdout, logo_at))?;
         }
         stdout.flush()?;
     }
@@ -203,7 +393,7 @@ pub fn run(
             if let Some((kind, since)) = reveal {
                 let (shown, complete) = kind.visible(&info_lines, now.duration_since(since));
                 if last_reveal.as_ref() != Some(&shown) {
-                    paint_info(&mut stdout, &shown, info_col, info_rows)?;
+                    paint_info(&mut stdout, &shown, info_area)?;
                     stdout.flush()?;
                     last_reveal = Some(shown);
                 }
@@ -220,10 +410,10 @@ pub fn run(
                         loops_done += 1;
                     }
                     if timed_out || cfg.loops.is_some_and(|n| loops_done >= n) {
-                        r.render_rest(&mut stdout)?;
+                        r.render_rest(&mut shifted(&mut stdout, logo_at))?;
                         next_frame_at = None;
                     } else {
-                        let delay = r.render_frame(&mut stdout, frame_idx)?;
+                        let delay = r.render_frame(&mut shifted(&mut stdout, logo_at), frame_idx)?;
                         next_frame_at = Some(Instant::now() + delay);
                     }
                     stdout.flush()?;
@@ -252,10 +442,10 @@ pub fn run(
 
         if interrupted {
             if let Some(r) = renderer.as_mut().filter(|_| next_frame_at.is_some()) {
-                r.render_rest(&mut stdout)?;
+                r.render_rest(&mut shifted(&mut stdout, logo_at))?;
             }
             if reveal.is_some() {
-                paint_info(&mut stdout, &info_lines, info_col, info_rows)?;
+                paint_info(&mut stdout, &info_lines, info_area)?;
             }
             stdout.flush()?;
         }
@@ -312,28 +502,37 @@ pub fn compute_image_rows(
     rows.max(info_rows).max(1)
 }
 
-/// Paint `lines` starting at the saved anchor, indented `col` columns.
+/// Where the info goes, relative to the saved anchor.
+#[derive(Clone, Copy)]
+struct InfoArea {
+    origin: (u16, u16),
+    rows: u16,
+    /// Columns to clear before each line; `None` clears to the end of the
+    /// line, which is only safe when nothing sits to the right.
+    width: Option<u16>,
+}
+
+/// Paint `lines` into `area`.
 ///
-/// Always paints exactly `reserved` rows: shorter content is padded with blank
-/// (erased) rows, longer content is truncated. `\x1b[K` erases from the cursor
-/// to the end of the line, so stale text from a previous (longer) paint never
-/// leaks into the current frame. The image sits to the left of `col`, so
-/// erase-to-end-of-line never touches it.
-fn paint_info<W: Write>(
-    out: &mut W,
-    lines: &[String],
-    col: u16,
-    reserved: u16,
-) -> Result<()> {
-    for i in 0..reserved {
+/// Always paints exactly `area.rows` rows: shorter content is padded with
+/// blank (erased) rows, longer content is truncated. Each row is erased
+/// before it is written, so stale text from a previous (longer) paint never
+/// leaks into the current frame.
+fn paint_info<W: Write>(out: &mut W, lines: &[String], area: InfoArea) -> Result<()> {
+    let (col, row) = area.origin;
+    for i in 0..area.rows {
         write!(out, "\x1b8")?;
-        if i > 0 {
-            write!(out, "\x1b[{}B", i)?;
+        if row + i > 0 {
+            write!(out, "\x1b[{}B", row + i)?;
         }
         if col > 0 {
             write!(out, "\x1b[{}C", col)?;
         }
-        write!(out, "\x1b[K")?;
+        match area.width {
+            Some(0) => {}
+            Some(w) => write!(out, "\x1b[{w}X")?,
+            None => write!(out, "\x1b[K")?,
+        }
         if let Some(line) = lines.get(i as usize) {
             out.write_all(line.as_bytes())?;
         }
@@ -369,27 +568,43 @@ fn truecolor_env() -> bool {
         .unwrap_or(false)
 }
 
-pub fn format_info(info: &[InfoLine], accent: &str) -> Vec<String> {
+pub fn format_info(info: &[InfoLine], accent: &str, cfg: &Config) -> Vec<String> {
+    let sep = &cfg.separator;
+    // Aligned: every value starts where the longest label's value does.
+    let label_width = info
+        .iter()
+        .filter_map(|l| match &l.kind {
+            LineKind::Field { label, .. } if cfg.align => Some(label.chars().count()),
+            _ => None,
+        })
+        .max()
+        .unwrap_or(0);
+
     let mut out = Vec::new();
     for line in info {
         match &line.kind {
             LineKind::Title(s) => out.push(format!("{accent}{s}\x1b[0m")),
             LineKind::Separator(n) => out.push(format!("\x1b[2m{}\x1b[0m", "─".repeat(*n))),
             LineKind::Field { label, value } => {
-                out.push(format!("{accent}{label}\x1b[0m: {value}"));
+                let pad = " ".repeat(label_width.saturating_sub(label.chars().count()));
+                out.push(format!("{accent}{label}\x1b[0m{sep}{pad}{value}"));
             }
             LineKind::Break => out.push(String::new()),
             LineKind::Colors => {
-                let mut s = String::new();
-                for code in 0..8 {
-                    s.push_str(&format!("\x1b[4{}m   \x1b[0m", code));
+                // Two rows: the eight normal colours, then the bright ones.
+                let cell = |normal: bool, code: u8| match (cfg.swatch, normal) {
+                    (Swatch::Blocks, true) => format!("\x1b[4{code}m   \x1b[0m"),
+                    (Swatch::Blocks, false) => format!("\x1b[10{code}m   \x1b[0m"),
+                    (Swatch::Dots, true) => format!("\x1b[3{code}m● \x1b[0m"),
+                    (Swatch::Dots, false) => format!("\x1b[9{code}m● \x1b[0m"),
+                    (Swatch::Bars, true) => format!("\x1b[3{code}m━━━\x1b[0m"),
+                    (Swatch::Bars, false) => format!("\x1b[9{code}m━━━\x1b[0m"),
+                    (Swatch::None, _) => String::new(),
+                };
+                if cfg.swatch != Swatch::None {
+                    out.push((0..8).map(|c| cell(true, c)).collect());
+                    out.push((0..8).map(|c| cell(false, c)).collect());
                 }
-                out.push(s);
-                let mut s = String::new();
-                for code in 0..8 {
-                    s.push_str(&format!("\x1b[10{}m   \x1b[0m", code));
-                }
-                out.push(s);
             }
         }
     }
@@ -411,6 +626,38 @@ mod tests {
         assert_eq!(truncate_visible(line, 3), ("\x1b[1;36mOS\x1b[0m:\x1b[0m".to_string(), false));
         assert_eq!(truncate_visible(line, 8), (line.clone(), true));
         assert_eq!(truncate_visible(line, 99), (line.clone(), true));
+    }
+
+    #[test]
+    fn placements() {
+        let (logo, info) = ((30, 12), (40, 18));
+        let left = place(LogoPosition::Left, 2, logo, info);
+        assert_eq!((left.logo, left.info, left.cols, left.rows), ((0, 0), (32, 0), 72, 18));
+        let right = place(LogoPosition::Right, 3, logo, info);
+        assert_eq!((right.logo, right.info, right.cols, right.rows), ((43, 0), (0, 0), 73, 18));
+        let top = place(LogoPosition::Top, 2, logo, info);
+        assert_eq!((top.logo, top.info, top.cols, top.rows), ((0, 0), (0, 13), 40, 31));
+        assert_eq!(place(LogoPosition::Top, 0, logo, info).info, (0, 12));
+        // No logo: the info starts at the anchor whatever was asked.
+        let none = place(LogoPosition::Right, 2, (0, 0), info);
+        assert_eq!((none.info, none.cols, none.rows), ((0, 0), 40, 18));
+    }
+
+    #[test]
+    fn shifted_writer_moves_after_every_restore() {
+        let mut sink: Vec<u8> = Vec::new();
+        {
+            let mut out = shifted(&mut sink, (5, 2));
+            out.write_all(b"\x1b8ab\x1b[0m\x1b").unwrap();
+            out.write_all(b"8c\x1b").unwrap();
+            out.write_all(b"[1mz").unwrap();
+            out.flush().unwrap();
+        }
+        assert_eq!(sink, b"\x1b8\x1b[2B\x1b[5Cab\x1b[0m\x1b8\x1b[2B\x1b[5Cc\x1b[1mz");
+
+        let mut plain: Vec<u8> = Vec::new();
+        shifted(&mut plain, (0, 0)).write_all(b"\x1b8x").unwrap();
+        assert_eq!(plain, b"\x1b8x");
     }
 
     #[test]

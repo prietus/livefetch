@@ -37,6 +37,14 @@ fn main() -> Result<()> {
         for (name, desc) in info::ALL_MODULES {
             println!("  {name:width$}  {desc}");
         }
+        // The user's own, from the config file.
+        let custom = config::load(args.config.as_deref()).map(|c| c.custom).unwrap_or_default();
+        if !custom.is_empty() {
+            println!("\nCustom (from your config):");
+            for m in &custom {
+                println!("  {:width$}  {}", m.name, m.command);
+            }
+        }
         return Ok(());
     }
 

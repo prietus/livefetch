@@ -94,6 +94,10 @@ livefetch --logo-style ascii --effect matrix    # characters rain into place
 # Let the system info make an entrance while the logo plays
 livefetch --reveal type                 # or `cascade`
 
+# Rearrange it: logo on the right or on top, values in a column, round swatches
+livefetch --logo-position right --align --swatch dots
+livefetch --logo-position top --separator " → "
+
 # Save the whole thing as a picture instead of printing it (no screen
 # recorder needed): animated .webp / .gif, or a still .png
 livefetch --export demo.webp
@@ -130,6 +134,11 @@ livefetch --image logo.gif --chroma '#ffffff' --chroma-tolerance 32
 | `--effect <NAME>` | Animation for a still picture: `spin`, `flip` (full turn showing the back), `pulse`, `float`, `glitch`, `rainbow`, `shine`, or `none`. Plays one loop unless `--loops`, `--duration` or `--live` say otherwise. The built-in image logo uses `spin` by default; a static `--image` stays still unless you give an effect or one of those three flags (which imply `spin`). Already-animated images are left as they are. The ASCII logo knows `shine` (its default), `rainbow` and `matrix`; other names give it `shine`, and `none` turns it off. |
 | `--reveal <none\|cascade\|type>` | Entrance of the system info: line by line, or typed out. Default `none`. |
 | `--export <FILE>` | Save the output as an animated `.webp` / `.gif` (one loop of the logo) or a still `.png` instead of printing it. Uses a built-in font and colour scheme, so it looks the same everywhere. |
+| `--logo-position <left\|right\|top>` | Where the logo goes relative to the info. Default `left`. |
+| `--gap <N>` | Empty columns between the logo and the info (default 2). With the logo on top, any gap above 0 leaves one blank row. |
+| `--separator <TEXT>` | Text between a label and its value. Default `": "`. |
+| `--align` | Line the values up in a column. |
+| `--swatch <blocks\|dots\|bars\|none>` | Look of the `colors` module. Default `blocks`. |
 | `--logo-style <auto\|image\|ascii>` | Built-in logo when no `--image` is given. `auto` (default): image logo on Kitty / iTerm2 / sixel, ASCII art elsewhere. |
 | `--list-logos` | Print every logo name and whether it has an image logo, ASCII art or both. |
 | `--chroma <auto\|#RRGGBB\|none>` | Remove a solid background colour from the image. |
@@ -173,6 +182,14 @@ livefetch --man > ~/.local/share/man/man1/livefetch.1
   "logo": "auto",
   "effect": "spin",
   "reveal": "none",
+  "logo_position": "left",
+  "gap": 2,
+  "separator": ": ",
+  "align": false,
+  "swatch": "blocks",
+  "custom": [
+    { "name": "song", "label": "Playing", "command": "mpc current" }
+  ],
   "logo_style": "auto"
 }
 ```
@@ -191,6 +208,29 @@ Run `livefetch --list-modules` for the full set. A quick summary:
 - **Layout**: `break`, `colors`
 
 Every module is computed once at startup; `--live` only animates the logo.
+
+### Custom modules
+
+Anything a command can print can be a line of info. Describe it in the config
+file under `custom`:
+
+```json
+{
+  "custom": [
+    { "name": "song",    "label": "Playing", "command": "mpc current" },
+    { "name": "weather", "label": "Weather", "command": "curl -s 'wttr.in?format=%c+%t'", "timeout": 3 },
+    { "name": "updates", "label": "Updates", "command": "checkupdates | wc -l" }
+  ]
+}
+```
+
+- `name` is what you call it in `modules` / `--modules`; `label` is what is shown (the name when left out).
+- `command` runs with `sh -c` (`cmd /C` on Windows). Each line it prints becomes a line of info, up to eight; colours and control characters are stripped.
+- A command that fails, prints nothing, or takes longer than `timeout` seconds (default 2) is simply left out. All of them start together, so three slow commands cost the time of the slowest.
+- With a `--detail` preset, your modules are added at the end, above the colour swatches. With an explicit module list they go wherever you name them: `--modules title,os,song,colors`.
+- A custom module with the name of a built-in one replaces it.
+
+`--list-modules` shows yours below the built-in ones.
 
 ## Platform support
 

@@ -6,8 +6,8 @@ use anyhow::{Context, Result};
 use serde::Deserialize;
 
 use crate::cli::{Args, ProtocolArg};
-use crate::info::Detail;
-use crate::layout::Reveal;
+use crate::info::{CustomModule, Detail};
+use crate::layout::{LogoPosition, Reveal, Swatch};
 use crate::logo::LogoStyle;
 use crate::image::{Accent, ChromaFill, ChromaKey, Effect};
 
@@ -31,6 +31,16 @@ pub struct Config {
     pub effect: Option<Effect>,
     pub logo_style: LogoStyle,
     pub reveal: Reveal,
+    pub logo_position: LogoPosition,
+    /// Columns between the logo and the info.
+    pub gap: u16,
+    /// Text between a label and its value.
+    pub separator: String,
+    /// Line the values up in a column.
+    pub align: bool,
+    pub swatch: Swatch,
+    /// User-defined modules, usable by name in `modules`.
+    pub custom: Vec<CustomModule>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -75,6 +85,12 @@ struct FileConfig {
     effect: Option<String>,
     logo_style: Option<String>,
     reveal: Option<String>,
+    logo_position: Option<String>,
+    gap: Option<u16>,
+    separator: Option<String>,
+    align: Option<bool>,
+    swatch: Option<String>,
+    custom: Option<Vec<CustomModule>>,
 }
 
 pub fn load(path: Option<&Path>) -> Result<Config> {
@@ -132,6 +148,8 @@ pub fn load(path: Option<&Path>) -> Result<Config> {
         .transpose()?
         .unwrap_or(Detail::Normal);
 
+    let custom = file_cfg.custom.unwrap_or_default();
+
     Ok(Config {
         image_path: file_cfg.image,
         protocol,
@@ -141,7 +159,7 @@ pub fn load(path: Option<&Path>) -> Result<Config> {
         loops: file_cfg.loops,
         duration: file_cfg.duration.and_then(secs),
         accent,
-        modules: file_cfg.modules.unwrap_or_else(|| detail.modules()),
+        modules: file_cfg.modules.unwrap_or_else(|| detail.modules_with(&custom)),
         chroma,
         chroma_fill,
         chroma_tolerance: file_cfg.chroma_tolerance.unwrap_or(24),
@@ -154,6 +172,22 @@ pub fn load(path: Option<&Path>) -> Result<Config> {
             .map(Reveal::parse)
             .transpose()?
             .unwrap_or(Reveal::None),
+        logo_position: file_cfg
+            .logo_position
+            .as_deref()
+            .map(LogoPosition::parse)
+            .transpose()?
+            .unwrap_or(LogoPosition::Left),
+        gap: file_cfg.gap.unwrap_or(2),
+        separator: file_cfg.separator.unwrap_or_else(|| ": ".to_string()),
+        align: file_cfg.align.unwrap_or(false),
+        swatch: file_cfg
+            .swatch
+            .as_deref()
+            .map(Swatch::parse)
+            .transpose()?
+            .unwrap_or(Swatch::Blocks),
+        custom,
     })
 }
 
@@ -186,7 +220,7 @@ impl Config {
         if let Some(m) = &args.modules {
             self.modules = m.clone();
         } else if let Some(d) = args.detail {
-            self.modules = d.modules();
+            self.modules = d.modules_with(&self.custom);
         }
         if let Some(c) = args.chroma {
             self.chroma = c;
@@ -209,6 +243,21 @@ impl Config {
         if let Some(r) = args.reveal {
             self.reveal = r;
         }
+        if let Some(p) = args.logo_position {
+            self.logo_position = p;
+        }
+        if let Some(g) = args.gap {
+            self.gap = g;
+        }
+        if let Some(s) = &args.separator {
+            self.separator = s.clone();
+        }
+        if args.align {
+            self.align = true;
+        }
+        if let Some(s) = args.swatch {
+            self.swatch = s;
+        }
         self
     }
 }
@@ -226,6 +275,12 @@ pub const SAMPLE: &str = r#"{
   "logo": "auto",
   "logo_style": "auto",
   "reveal": "none",
+  "logo_position": "left",
+  "gap": 2,
+  "separator": ": ",
+  "align": false,
+  "swatch": "blocks",
+  "custom": [],
   "chroma": "none",
   "chroma_fill": "edges",
   "chroma_tolerance": 24

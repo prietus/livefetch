@@ -104,6 +104,29 @@ pub struct Args {
     #[arg(long)]
     pub chroma_tolerance: Option<u8>,
 
+    /// Where the logo goes: `left` (default), `right` of the info, or on
+    /// `top` of it.
+    #[arg(long, value_enum)]
+    pub logo_position: Option<crate::layout::LogoPosition>,
+
+    /// Empty columns between the logo and the info (default 2). With the
+    /// logo on top, any gap above 0 leaves one blank row.
+    #[arg(long, value_name = "N")]
+    pub gap: Option<u16>,
+
+    /// Text between a label and its value (default `": "`).
+    #[arg(long, value_name = "TEXT")]
+    pub separator: Option<String>,
+
+    /// Line the values up in a column.
+    #[arg(long)]
+    pub align: bool,
+
+    /// Look of the `colors` module: `blocks` (default), `dots`, `bars`, or
+    /// `none` to hide it.
+    #[arg(long, value_enum)]
+    pub swatch: Option<crate::layout::Swatch>,
+
     /// Write a starter config file with every default spelled out (to
     /// `--config`, or the default location) and exit. Never overwrites.
     #[arg(long)]

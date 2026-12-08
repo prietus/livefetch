@@ -24,8 +24,6 @@ const CELL_H: u32 = 26;
 const ATLAS_COLS: u32 = 32;
 /// Empty border around the content, in cells.
 const MARGIN: u32 = 1;
-/// Columns between the logo and the text, as in the terminal layout.
-const GUTTER: u32 = 2;
 
 type Colour = [u8; 3];
 const BACKGROUND: Colour = [30, 30, 46];
@@ -60,7 +58,7 @@ pub fn run(
     let font = Font::load()?;
 
     let accent = layout::accent_sgr(cfg.accent, image.as_ref(), true);
-    let info_lines = layout::format_info(&info::collect(cfg), &accent);
+    let info_lines = layout::format_info(&info::collect(cfg), &accent, cfg);
     let info_rows = info_lines.len() as u32;
     let info_width = info_lines.iter().map(|l| visible_width(l)).max().unwrap_or(0) as u32;
 
@@ -81,19 +79,26 @@ pub fn run(
             asset,
             logo_cols as u16,
             (CELL_W as u16, CELL_H as u16),
-            info_rows as u16,
+            if cfg.logo_position == layout::LogoPosition::Top { 0 } else { info_rows as u16 },
         ) as u32,
         (None, Some(r)) => r.rest_lines().len() as u32,
         (None, None) => 0,
     };
-    let info_col = if logo_cols > 0 { logo_cols + GUTTER } else { 0 };
-    let cols = info_col + info_width + 2 * MARGIN;
-    let rows = logo_rows.max(info_rows).max(1) + 2 * MARGIN;
+    let placed = layout::place(
+        cfg.logo_position,
+        cfg.gap,
+        (logo_cols as u16, logo_rows as u16),
+        (info_width as u16, info_rows as u16),
+    );
+    let (info_col, info_row) = (placed.info.0 as u32 + MARGIN, placed.info.1 as u32 + MARGIN);
+    let (logo_col, logo_row) = (placed.logo.0 as u32 + MARGIN, placed.logo.1 as u32 + MARGIN);
+    let cols = placed.cols as u32 + 2 * MARGIN;
+    let rows = placed.rows as u32 + 2 * MARGIN;
 
     // Everything but the logo is the same in every frame.
     let mut base = Canvas::new(cols, rows);
     for (i, line) in info_lines.iter().enumerate() {
-        base.draw_line(&font, MARGIN + info_col, MARGIN + i as u32, line);
+        base.draw_line(&font, info_col, info_row + i as u32, line);
     }
 
     let mut frames: Vec<(RgbImage, Duration)> = Vec::new();
@@ -103,7 +108,7 @@ pub fn run(
             let count = if animated { asset.frames.len() } else { 1 };
             for frame in &asset.frames[..count] {
                 let mut canvas = base.clone();
-                canvas.draw_picture(frame, MARGIN, MARGIN, logo_cols, logo_rows);
+                canvas.draw_picture(frame, logo_col, logo_row, logo_cols, logo_rows);
                 frames.push((canvas.pixels, frame.delay));
             }
         }
@@ -112,7 +117,7 @@ pub fn run(
             for idx in 0..count {
                 let mut canvas = base.clone();
                 for (y, line) in renderer.frame_lines(idx).iter().enumerate() {
-                    canvas.draw_line(&font, MARGIN, MARGIN + y as u32, line);
+                    canvas.draw_line(&font, logo_col, logo_row + y as u32, line);
                 }
                 frames.push((canvas.pixels, renderer.frame_delay(idx)));
             }
@@ -349,6 +354,13 @@ impl Canvas {
             '▀' => Box::new(|_, y| if y < CELL_H / 2 { 255 } else { 0 }),
             '▄' => Box::new(|_, y| if y >= CELL_H / 2 { 255 } else { 0 }),
             '─' => Box::new(|_, y| if y == CELL_H / 2 || y == CELL_H / 2 - 1 { 255 } else { 0 }),
+            '━' => Box::new(|_, y| if y.abs_diff(CELL_H / 2) <= 2 { 255 } else { 0 }),
+            '●' => Box::new(|x, y| {
+                // A disc, antialiased over one pixel at the rim.
+                let (dx, dy) = (x as f32 + 0.5 - CELL_W as f32 / 2.0, y as f32 + 0.5 - CELL_H as f32 / 2.0);
+                let edge = CELL_W as f32 / 2.0 - 0.5 - (dx * dx + dy * dy).sqrt();
+                (edge.clamp(0.0, 1.0) * 255.0) as u8
+            }),
             ' ' => Box::new(|_, _| 0),
             _ => {
                 // Unknown characters fall back to `?`.
