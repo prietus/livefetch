@@ -5,7 +5,7 @@ A fastfetch-style system info tool, with two twists the others don't have:
 1. **Animated logos** — GIF / WebP / PNG / JPG, rendered with Kitty graphics, iTerm2 inline images, sixel, or a half-block ANSI fallback. With no image given it shows a built-in logo of your distro (auto-detected from `/etc/os-release`): a coin that spins once on terminals with graphics, ASCII art elsewhere.
 2. **Optional live mode** — pass `--live` and it stays open, animating the logo until Ctrl-C or a key press. Without it, the logo plays once and you get your prompt back; any key cuts the animation short and is passed on to the shell, so you can start typing right away.
 
-![A tour of livefetch: built-in logos, effects, logo shapes, animated ASCII, particles on ASCII, chroma keying, layouts, frames, icons, particles, custom modules and live refresh](docs/demo.webp)
+![A tour of livefetch: built-in logos, effects, logo shapes, signature moves, animated ASCII, particles on ASCII, chroma keying, layouts, frames, icons, particles, custom modules and live refresh](docs/demo.webp)
 
 The tour above is [`docs/demo.sh`](docs/demo.sh); run it to see the same thing in your own terminal.
 
