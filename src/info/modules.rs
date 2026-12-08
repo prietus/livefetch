@@ -216,9 +216,19 @@ fn title_width() -> usize {
 
 fn cpu_line(ctx: &Ctx) -> String {
     let cpu = ctx.sys.cpus().first();
-    let brand = cpu.map(|c| c.brand().to_string()).unwrap_or_else(|| "Unknown".into());
+    let mut brand = cpu.map(|c| c.brand().trim().to_string()).unwrap_or_default();
+    #[cfg(target_os = "linux")]
+    if brand.is_empty() {
+        // ARM kernels give no model name, only numeric ids.
+        brand = platform::arm_cpu_name().unwrap_or_default();
+    }
+    if brand.is_empty() {
+        brand = std::env::consts::ARCH.to_string();
+    }
     let count = ctx.sys.cpus().len();
-    let freq = cpu.map(|c| c.frequency()).unwrap_or(0);
+    // Without cpufreq (virtual machines, some ARM boards) the reported value
+    // is a placeholder of a few MHz, not a clock speed.
+    let freq = cpu.map(|c| c.frequency()).filter(|f| *f >= 200).unwrap_or(0);
     if freq > 0 {
         format!("{} ({} cores @ {:.2} GHz)", brand.trim(), count, freq as f32 / 1000.0)
     } else {

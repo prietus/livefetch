@@ -213,6 +213,41 @@ impl Config {
     }
 }
 
+/// Every setting with a fixed default, spelled out. `image`, `modules`,
+/// `effect`, `loops` and `duration` are left out: setting them changes what
+/// livefetch does out of the box.
+pub const SAMPLE: &str = r#"{
+  "protocol": "auto",
+  "image_cols": 34,
+  "animate": true,
+  "live": false,
+  "accent": "auto",
+  "detail": "normal",
+  "logo": "auto",
+  "logo_style": "auto",
+  "reveal": "none",
+  "chroma": "none",
+  "chroma_fill": "edges",
+  "chroma_tolerance": 24
+}
+"#;
+
+/// Write the starter config, refusing to replace a file that is already there.
+pub fn generate(explicit: Option<&Path>) -> Result<PathBuf> {
+    let path = resolve_config_path(explicit).context("no home directory to put the config in")?;
+    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+    }
+    use std::io::Write;
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .with_context(|| format!("not writing {} (it may already exist)", path.display()))?;
+    file.write_all(SAMPLE.as_bytes())?;
+    Ok(path)
+}
+
 /// Seconds → Duration; nonsense (negative, NaN, absurdly large) means "unset".
 fn secs(s: f64) -> Option<Duration> {
     Duration::try_from_secs_f64(s).ok()
@@ -236,4 +271,23 @@ pub fn config_dir() -> Option<PathBuf> {
             .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
     };
     base.map(|b| b.join("livefetch"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn generated_config_loads_and_is_not_overwritten() {
+        let dir = std::env::temp_dir().join(format!("livefetch-cfg-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let path = dir.join("config.json");
+        assert_eq!(generate(Some(&path)).unwrap(), path);
+        let cfg = load(Some(&path)).unwrap();
+        assert_eq!(cfg.image_cols, 34);
+        assert_eq!(cfg.chroma_tolerance, 24);
+        assert!(cfg.animate && !cfg.live);
+        assert!(generate(Some(&path)).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

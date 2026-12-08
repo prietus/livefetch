@@ -13,6 +13,25 @@ use clap::Parser;
 fn main() -> Result<()> {
     let args = cli::Args::parse();
 
+    if let Some(shell) = args.completions {
+        use clap::CommandFactory;
+        let mut cmd = cli::Args::command();
+        clap_complete::generate(shell, &mut cmd, "livefetch", &mut std::io::stdout());
+        return Ok(());
+    }
+
+    if args.man {
+        use clap::CommandFactory;
+        clap_mangen::Man::new(cli::Args::command()).render(&mut std::io::stdout())?;
+        return Ok(());
+    }
+
+    if args.gen_config {
+        let path = config::generate(args.config.as_deref())?;
+        println!("Wrote {}", path.display());
+        return Ok(());
+    }
+
     if args.list_modules {
         let width = info::ALL_MODULES.iter().map(|(n, _)| n.len()).max().unwrap_or(0);
         for (name, desc) in info::ALL_MODULES {

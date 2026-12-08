@@ -103,6 +103,19 @@ pub struct Args {
     /// Per-channel tolerance (0-255) when matching the chroma color.
     #[arg(long)]
     pub chroma_tolerance: Option<u8>,
+
+    /// Write a starter config file with every default spelled out (to
+    /// `--config`, or the default location) and exit. Never overwrites.
+    #[arg(long)]
+    pub gen_config: bool,
+
+    /// Print a completion script for the given shell and exit.
+    #[arg(long, value_enum, value_name = "SHELL")]
+    pub completions: Option<clap_complete::Shell>,
+
+    /// Print the manual page (roff) and exit.
+    #[arg(long)]
+    pub man: bool,
 }
 
 #[derive(Clone, Debug, clap::ValueEnum)]

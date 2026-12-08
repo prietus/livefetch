@@ -136,10 +136,25 @@ livefetch --image logo.gif --chroma '#ffffff' --chroma-tolerance 32
 | `--chroma-fill <edges\|all>` | `edges` (default) removes only the background connected to the image borders; `all` removes every matching pixel. |
 | `--chroma-tolerance <0-255>` | Per-channel tolerance when matching the chroma colour. |
 | `--config <PATH>` | Path to a JSON config (default `~/.config/livefetch/config.json`). |
+| `--gen-config` | Write a starter config with every default spelled out (to `--config`, or the default path). Never overwrites an existing file. |
+| `--completions <bash\|zsh\|fish\|elvish\|powershell>` | Print a completion script for that shell. |
+| `--man` | Print the manual page in roff. |
+
+### Shell completions and man page
+
+The `livefetch-git` package installs both. Anywhere else:
+
+```sh
+livefetch --completions zsh  > ~/.zfunc/_livefetch        # a directory in your $fpath
+livefetch --completions bash > ~/.local/share/bash-completion/completions/livefetch
+livefetch --completions fish > ~/.config/fish/completions/livefetch.fish
+livefetch --man > ~/.local/share/man/man1/livefetch.1
+```
 
 ### Config file
 
-`~/.config/livefetch/config.json` (or `%APPDATA%\livefetch\config.json` on Windows):
+`~/.config/livefetch/config.json` (or `%APPDATA%\livefetch\config.json` on Windows).
+`livefetch --gen-config` writes one to start from. Every key is optional:
 
 ```json
 {

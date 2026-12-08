@@ -575,3 +575,80 @@ fn pgrep_exists(name: &str) -> bool {
         .map(|o| o.status.success() && !o.stdout.is_empty())
         .unwrap_or(false)
 }
+
+/// A name for an ARM CPU from the ids in `/proc/cpuinfo`, e.g. "ARM Cortex-A76"
+/// or just "Apple" when the core is not one we know.
+pub fn arm_cpu_name() -> Option<String> {
+    let txt = fs::read_to_string("/proc/cpuinfo").ok()?;
+    arm_cpu_name_from(&txt)
+}
+
+fn arm_cpu_name_from(cpuinfo: &str) -> Option<String> {
+    let field = |key: &str| {
+        cpuinfo.lines().find_map(|l| {
+            let (k, v) = l.split_once(':')?;
+            (k.trim() == key).then(|| v.trim())
+        })
+    };
+    let hex = |s: &str| u32::from_str_radix(s.trim_start_matches("0x"), 16).ok();
+    let implementer = hex(field("CPU implementer")?)?;
+    let part = field("CPU part").and_then(hex);
+    let vendor = match implementer {
+        0x41 => "ARM",
+        0x42 => "Broadcom",
+        0x43 => "Cavium",
+        0x46 => "Fujitsu",
+        0x48 => "HiSilicon",
+        0x4e => "NVIDIA",
+        0x50 => "Ampere",
+        0x51 => "Qualcomm",
+        0x53 => "Samsung",
+        0x61 => "Apple",
+        0xc0 => "Ampere",
+        _ => return None,
+    };
+    let core = match (implementer, part) {
+        (0x41, Some(p)) => match p {
+            0xd03 => "Cortex-A53",
+            0xd04 => "Cortex-A35",
+            0xd05 => "Cortex-A55",
+            0xd07 => "Cortex-A57",
+            0xd08 => "Cortex-A72",
+            0xd09 => "Cortex-A73",
+            0xd0a => "Cortex-A75",
+            0xd0b => "Cortex-A76",
+            0xd0c => "Neoverse N1",
+            0xd0d => "Cortex-A77",
+            0xd40 => "Neoverse V1",
+            0xd41 => "Cortex-A78",
+            0xd44 => "Cortex-X1",
+            0xd46 => "Cortex-A510",
+            0xd47 => "Cortex-A710",
+            0xd48 => "Cortex-X2",
+            0xd49 => "Neoverse N2",
+            0xd4d => "Cortex-A715",
+            0xd4e => "Cortex-X3",
+            0xd4f => "Neoverse V2",
+            0xd80 => "Cortex-A520",
+            0xd81 => "Cortex-A720",
+            0xd82 => "Cortex-X4",
+            _ => "",
+        },
+        _ => "",
+    };
+    Some(if core.is_empty() { vendor.to_string() } else { format!("{vendor} {core}") })
+}
+
+#[cfg(test)]
+mod arm_cpu_tests {
+    use super::arm_cpu_name_from;
+
+    #[test]
+    fn names_known_and_unknown_cores() {
+        let pi = "processor\t: 0\nCPU implementer\t: 0x41\nCPU part\t: 0xd0b\n";
+        assert_eq!(arm_cpu_name_from(pi).as_deref(), Some("ARM Cortex-A76"));
+        let vm = "CPU implementer\t: 0x61\nCPU part\t: 0x000\n";
+        assert_eq!(arm_cpu_name_from(vm).as_deref(), Some("Apple"));
+        assert_eq!(arm_cpu_name_from("model name\t: Intel\n"), None);
+    }
+}

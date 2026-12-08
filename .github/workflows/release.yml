@@ -118,6 +118,12 @@ jobs:
           mkdir "$stage"
           cp "target/${{ matrix.target }}/release/livefetch" "$stage/"
           cp README.md LICENSE THIRD-PARTY-LICENSES "$stage/"
+          bin="$stage/livefetch"
+          mkdir "$stage/completions"
+          "$bin" --man > "$stage/livefetch.1"
+          "$bin" --completions bash > "$stage/completions/livefetch.bash"
+          "$bin" --completions zsh > "$stage/completions/_livefetch"
+          "$bin" --completions fish > "$stage/completions/livefetch.fish"
           tar czf "${stage}.tar.gz" "$stage"
           shasum -a 256 "${stage}.tar.gz" > "${stage}.tar.gz.sha256"
 
