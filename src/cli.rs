@@ -71,6 +71,11 @@ pub struct Args {
     #[arg(long, value_enum)]
     pub effect: Option<crate::image::Effect>,
 
+    /// The plate behind the built-in image logo. Each shape has its own
+    /// default effect; `--effect` still overrides it.
+    #[arg(long, value_enum)]
+    pub logo_shape: Option<crate::logo::LogoShape>,
+
     /// Snow, rain or sparks drifting over the logo, image or ASCII.
     #[arg(long, value_enum)]
     pub particles: Option<crate::image::Particles>,

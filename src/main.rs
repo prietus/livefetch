@@ -119,7 +119,7 @@ fn main() -> Result<()> {
     let slot = source.as_ref().filter(|_| cacheable).and_then(|source| {
         let identity = match source {
             Source::File(path) => format!("file:{}", cache::file_identity(path)?),
-            Source::Emblem(name) => format!("emblem:{name}"),
+            Source::Emblem(name) => format!("emblem:{name}:{:?}", cfg.logo_shape),
         };
         cache::slot(&format!(
             "{}|{identity}|{:?}|{:?}|{}|{:?}|{:?}|{}|{:?}|{}|{:?}|{}|{:?}|{:?}",
@@ -149,16 +149,21 @@ fn main() -> Result<()> {
         let mut asset = match source {
             Source::File(path) => load(path, &cfg)?,
             Source::Emblem(name) => {
-                let frame = logo::emblem::render(name)
+                let frame = logo::emblem::render(name, cfg.logo_shape)
                     .ok_or_else(|| anyhow::anyhow!("no image logo for {name}"))?;
                 image::ImageAsset { kind: image::SourceKind::Static, frames: vec![frame], raw: Vec::new() }
             }
         };
         if is_logo {
-            // Out of the box a logo plays once: a still one spins, an
-            // animated one runs through its own frames.
+            // Out of the box a logo plays once: a still one moves the way
+            // that suits its shape (a coin spins), an animated one runs
+            // through its own frames.
             if asset.frames.len() == 1 {
-                cfg.effect = cfg.effect.or(Some(image::Effect::Spin));
+                let fitting = match source {
+                    Source::Emblem(_) => cfg.logo_shape.default_effect(),
+                    Source::File(_) => image::Effect::Spin,
+                };
+                cfg.effect = cfg.effect.or(Some(fitting));
             } else if !cfg.live && cfg.loops.is_none() && cfg.duration.is_none() {
                 cfg.loops = Some(1);
             }

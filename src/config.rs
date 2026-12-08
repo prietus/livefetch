@@ -8,7 +8,7 @@ use serde::Deserialize;
 use crate::cli::{Args, ProtocolArg};
 use crate::info::{CustomModule, Detail};
 use crate::layout::{Border, Gradient, Icons, LogoPosition, Reveal, Swatch};
-use crate::logo::LogoStyle;
+use crate::logo::{LogoShape, LogoStyle};
 use crate::image::{Accent, ChromaFill, ChromaKey, Effect, Particles};
 
 #[derive(Debug, Clone)]
@@ -42,6 +42,7 @@ pub struct Config {
     /// User-defined modules, usable by name in `modules`.
     pub custom: Vec<CustomModule>,
     pub particles: Option<Particles>,
+    pub logo_shape: LogoShape,
     pub icons: Icons,
     pub gradient: Gradient,
     pub border: Border,
@@ -98,6 +99,7 @@ struct FileConfig {
     swatch: Option<String>,
     custom: Option<Vec<CustomModule>>,
     particles: Option<String>,
+    logo_shape: Option<String>,
     icons: Option<String>,
     gradient: Option<String>,
     border: Option<String>,
@@ -200,6 +202,7 @@ pub fn load(path: Option<&Path>) -> Result<Config> {
             .unwrap_or(Swatch::Blocks),
         custom,
         particles: file_cfg.particles.as_deref().map(Particles::parse).transpose()?,
+        logo_shape: file_cfg.logo_shape.as_deref().map(LogoShape::parse).transpose()?.unwrap_or_default(),
         icons: file_cfg.icons.as_deref().map(Icons::parse).transpose()?.unwrap_or(Icons::Off),
         gradient: file_cfg
             .gradient
@@ -282,6 +285,9 @@ impl Config {
         if args.particles.is_some() {
             self.particles = args.particles;
         }
+        if let Some(s) = args.logo_shape {
+            self.logo_shape = s;
+        }
         if let Some(i) = args.icons {
             self.icons = i;
         }
@@ -310,6 +316,7 @@ pub const SAMPLE: &str = r#"{
   "detail": "normal",
   "logo": "auto",
   "logo_style": "auto",
+  "logo_shape": "circle",
   "reveal": "none",
   "logo_position": "left",
   "gap": 2,

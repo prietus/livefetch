@@ -16,6 +16,7 @@
 
 mod data;
 pub mod emblem;
+pub use emblem::LogoShape;
 
 use std::path::PathBuf;
 
