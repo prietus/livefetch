@@ -20,7 +20,7 @@ optdepends=(
 provides=("${_pkgname}")
 conflicts=("${_pkgname}")
 source_x86_64=("${_pkgname}-${pkgver}-x86_64.tar.gz::${url}/releases/download/v${pkgver}/${_pkgname}-v${pkgver}-linux-x86_64.tar.gz")
-sha256sums_x86_64=('SKIP')
+sha256sums_x86_64=('b661b4365cbe29a9b8f58ea894f690900877e425499fc1eb996527257d84454b')
 
 package() {
     cd "${_pkgname}-v${pkgver}-linux-x86_64"
