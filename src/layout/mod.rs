@@ -571,7 +571,10 @@ pub fn run(
             let unbounded = cfg.loops.is_none() && cfg.duration.is_none();
             let pause = (cfg.live && unbounded).then(|| Duration::from_millis(1800));
             let effect = renderers::AsciiEffect::from_effect(cfg.effect).filter(|_| cfg.animate);
-            Some(Box::new(renderers::AsciiLogoRenderer::new(logo, effect, pause)))
+            let particles = cfg.particles.filter(|_| cfg.animate);
+            Some(Box::new(
+                renderers::AsciiLogoRenderer::new(logo, effect, pause).with_particles(particles),
+            ))
         }
         (None, None) => None,
     };

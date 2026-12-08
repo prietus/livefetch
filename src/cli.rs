@@ -66,11 +66,12 @@ pub struct Args {
     /// Animate a still picture. Plays one loop unless `--loops`, `--duration`
     /// or `--live` say otherwise. The built-in image logo spins by default; a
     /// static `--image` spins when one of those three flags is given. The
-    /// ASCII logo knows `shine` (default), `rainbow` and `matrix`.
+    /// ASCII logo knows `shine` (default), `rainbow`, `wave`, `glitch`,
+    /// `matrix` and `type`.
     #[arg(long, value_enum)]
     pub effect: Option<crate::image::Effect>,
 
-    /// Snow, rain or sparks drifting over the image logo.
+    /// Snow, rain or sparks drifting over the logo, image or ASCII.
     #[arg(long, value_enum)]
     pub particles: Option<crate::image::Particles>,
 

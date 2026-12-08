@@ -205,11 +205,12 @@ fn main() -> Result<()> {
 
     // The ASCII logo gets one sweep of its shine by default, like the coin's
     // one turn, but only when someone is watching.
-    if ascii_logo.is_some() && cfg.effect != Some(image::Effect::None) {
+    if ascii_logo.is_some() && (cfg.effect != Some(image::Effect::None) || cfg.particles.is_some()) {
         use crossterm::tty::IsTty;
         let wants_play = cfg.live || cfg.loops.is_some() || cfg.duration.is_some();
         if !wants_play && std::io::stdout().is_tty() {
-            cfg.loops = Some(1);
+            // Particles are worth a longer look than one pass of an effect.
+            cfg.loops = Some(if cfg.particles.is_some() { 3 } else { 1 });
         }
     }
 

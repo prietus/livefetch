@@ -70,7 +70,8 @@ pub fn run(
 
     let ascii = ascii_logo.filter(|_| image.is_none()).map(|logo| {
         let effect = AsciiEffect::from_effect(cfg.effect).filter(|_| cfg.animate);
-        let mut r = AsciiLogoRenderer::new(logo, effect, None);
+        let particles = cfg.particles.filter(|_| cfg.animate);
+        let mut r = AsciiLogoRenderer::new(logo, effect, None).with_particles(particles);
         r.force_truecolor();
         r
     });

@@ -2,7 +2,7 @@
 # A scripted tour of livefetch, made to be screen-recorded: it "types" each
 # command at a fake prompt, runs it, pauses, and clears the screen.
 #
-#   docs/demo.sh            # run the tour (about 90 seconds)
+#   docs/demo.sh            # run the tour (about 110 seconds)
 #   LIVEFETCH=/path/to/livefetch docs/demo.sh
 #
 # Start your recorder, run this in a terminal of roughly 100x32, stop the
@@ -84,9 +84,19 @@ run --logo fedora --effect rainbow --detail minimal
 next 0.8
 run --logo macos --effect shine --detail minimal
 next 0.8
+run --logo ubuntu --effect bounce --detail minimal
+next 0.8
+run --logo nixos --effect wave --detail minimal
+next 0.8
 
-# 4. ASCII art is animated too.
+# 4. ASCII art is animated too: rained in, typed out, glitched, snowed on.
 run --logo-style ascii --effect matrix --detail minimal
+next 0.8
+run --logo-style ascii --effect type --detail minimal
+next 0.8
+run --logo-style ascii --effect glitch --detail minimal
+next 0.8
+run --logo-style ascii --effect wave --particles snow --detail minimal
 next 0.8
 
 # 5. Any picture works; a solid background is removed on the fly.

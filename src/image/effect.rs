@@ -29,6 +29,12 @@ pub enum Effect {
     Shine,
     /// ASCII logo only: characters rain down and settle into the logo.
     Matrix,
+    /// Ripple like a flag; on the ASCII logo, ripples of light.
+    Wave,
+    /// A hop in place, squashing on the way down. Image logos only.
+    Bounce,
+    /// ASCII logo only: written out character by character.
+    Type,
 }
 
 impl Effect {
@@ -40,7 +46,9 @@ impl Effect {
             .find(|v| v.to_possible_value().is_some_and(|p| p.get_name() == wanted))
             .copied()
             .ok_or_else(|| {
-                anyhow!("effect expects none|spin|flip|pulse|float|glitch|rainbow|shine|matrix")
+                anyhow!(
+                    "effect expects none|spin|flip|pulse|float|glitch|rainbow|shine|wave|bounce|matrix|type"
+                )
             })
     }
 }
@@ -57,8 +65,9 @@ pub fn apply(asset: &mut ImageAsset, effect: Effect) -> bool {
     };
     let (frames, delay_ms): (Vec<RgbaImage>, u64) = match effect {
         Effect::None => return false,
-        // `matrix` only exists for the ASCII logo; pictures get the default.
-        Effect::Spin | Effect::Matrix => (
+        // `matrix` and `type` only exist for the ASCII logo; pictures get
+        // the default.
+        Effect::Spin | Effect::Matrix | Effect::Type => (
             // Half a turn per loop: |cos| squeezes the width to an edge and back.
             placed(&img, 36, |t| ((PI * t).cos().abs().max(0.04), 1.0, 0.0)),
             40,
@@ -78,6 +87,8 @@ pub fn apply(asset: &mut ImageAsset, effect: Effect) -> bool {
         Effect::Glitch => (glitch(&img, 40), 50),
         Effect::Rainbow => (rainbow(&img, 36), 45),
         Effect::Shine => (shine(&img, 30), 35),
+        Effect::Wave => (wave(&img, 36), 45),
+        Effect::Bounce => (placed(&img, 44, bounce), 30),
     };
 
     asset.frames = frames
@@ -127,6 +138,60 @@ fn scale_onto_canvas(pre: &RgbaImage, sx: f32, sy: f32, dy: f32) -> RgbaImage {
     let y = (h - fh) as i64 / 2 + (h as f32 * dy).round() as i64;
     image::imageops::replace(&mut canvas, &scaled, x, y);
     canvas
+}
+
+/// Where the picture is at moment `t` (0..1) of a hop in place: crouch,
+/// jump, land with a squash, a smaller second hop, settle. Scaled down so
+/// the jump has headroom, and standing on the bottom of the canvas.
+fn bounce(t: f32) -> (f32, f32, f32) {
+    const SIZE: f32 = 0.8;
+    // An arc of `height` over the interval, 0 outside it.
+    let arc = |from: f32, to: f32, height: f32| {
+        let u = (t - from) / (to - from);
+        if (0.0..=1.0).contains(&u) { height * 4.0 * u * (1.0 - u) } else { 0.0 }
+    };
+    // How squashed it is around a moment on the ground.
+    let squash = |at: f32, depth: f32| depth * (-((t - at) / 0.035).powi(2)).exp();
+    let lift = arc(0.12, 0.56, 0.2) + arc(0.62, 0.82, 0.05);
+    let flat = squash(0.08, 0.10) + squash(0.59, 0.16) + squash(0.84, 0.05);
+    let (sx, sy) = (SIZE * (1.0 + flat * 0.6), SIZE * (1.0 - flat));
+    // Feet on the floor: centre it, drop it to the bottom, then lift.
+    (sx.min(1.0), sy, (1.0 - sy) / 2.0 - lift)
+}
+
+/// The picture rippling like a flag in the wind: columns ride a travelling
+/// wave, lit on the slopes facing the light.
+fn wave(img: &RgbaImage, count: usize) -> Vec<RgbaImage> {
+    let (w, h) = img.dimensions();
+    // Shrunk a little so the crests stay inside the canvas.
+    let mut pre = img.clone();
+    premultiply(&mut pre);
+    let mut base = scale_onto_canvas(&pre, 0.9, 0.9, 0.0);
+    unpremultiply(&mut base);
+    let amplitude = h as f32 * 0.035;
+    (0..count)
+        .map(|i| {
+            let phase = 2.0 * PI * i as f32 / count as f32;
+            let mut out = RgbaImage::new(w, h);
+            for x in 0..w {
+                let angle = 2.0 * PI * 1.4 * x as f32 / w as f32 - phase;
+                let dy = (amplitude * angle.sin()).round() as i64;
+                let light = 1.0 + 0.16 * angle.cos();
+                for y in 0..h as i64 {
+                    let from = y - dy;
+                    if !(0..h as i64).contains(&from) {
+                        continue;
+                    }
+                    let mut p = *base.get_pixel(x, from as u32);
+                    for c in &mut p.0[..3] {
+                        *c = (*c as f32 * light).min(255.0) as u8;
+                    }
+                    out.put_pixel(x, y as u32, p);
+                }
+            }
+            out
+        })
+        .collect()
 }
 
 /// A full turn: the front for the first and last quarter, the back (mirror

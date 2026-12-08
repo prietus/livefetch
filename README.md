@@ -5,7 +5,7 @@ A fastfetch-style system info tool, with two twists the others don't have:
 1. **Animated logos** — GIF / WebP / PNG / JPG, rendered with Kitty graphics, iTerm2 inline images, sixel, or a half-block ANSI fallback. With no image given it shows a built-in logo of your distro (auto-detected from `/etc/os-release`): a coin that spins once on terminals with graphics, ASCII art elsewhere.
 2. **Optional live mode** — pass `--live` and it stays open, animating the logo until Ctrl-C or a key press. Without it, the logo plays once and you get your prompt back; any key cuts the animation short and is passed on to the shell, so you can start typing right away.
 
-![A tour of livefetch: built-in logos, effects, animated ASCII, chroma keying, layouts, frames, icons, particles, custom modules and live refresh](docs/demo.webp)
+![A tour of livefetch: built-in logos, effects, animated ASCII, particles on ASCII, chroma keying, layouts, frames, icons, particles, custom modules and live refresh](docs/demo.webp)
 
 The tour above is [`docs/demo.sh`](docs/demo.sh); run it to see the same thing in your own terminal.
 
@@ -86,6 +86,10 @@ livefetch --logo-style ascii            # always the ASCII art
 # (again and again with --live). `--effect none` keeps it plain.
 livefetch --logo-style ascii --effect rainbow --live
 livefetch --logo-style ascii --effect matrix    # characters rain into place
+livefetch --logo-style ascii --effect type      # written out character by character
+livefetch --logo-style ascii --effect wave --live
+livefetch --logo-style ascii --effect glitch
+livefetch --logo-style ascii --particles snow   # particles work on ASCII too
 
 # Your own logos: drop <name>.gif / .webp / .png / .jpg in
 # ~/.config/livefetch/logos/ (e.g. arch.gif) and it replaces the built-in one
@@ -138,10 +142,10 @@ livefetch --image logo.gif --chroma '#ffffff' --chroma-tolerance 32
 | `--modules <a,b,c>` | Override the module list (wins over `--detail`). |
 | `--list-modules` | Print every available module + description. |
 | `--logo <NAME>` | Built-in distro logo when no `--image` is given. `auto` (default), `none`, or any name from `--list-logos`. Distros with an image logo but no ASCII art of their own (Rocky, Alma, Garuda, FreeBSD…) get the penguin on terminals without graphics. |
-| `--effect <NAME>` | Animation for a still picture: `spin`, `flip` (full turn showing the back), `pulse`, `float`, `glitch`, `rainbow`, `shine`, or `none`. Plays one loop unless `--loops`, `--duration` or `--live` say otherwise. The built-in image logo uses `spin` by default; a static `--image` stays still unless you give an effect or one of those three flags (which imply `spin`). Already-animated images are left as they are. The ASCII logo knows `shine` (its default), `rainbow` and `matrix`; other names give it `shine`, and `none` turns it off. |
+| `--effect <NAME>` | Animation for a still picture: `spin`, `flip` (full turn showing the back), `pulse`, `float`, `glitch`, `rainbow`, `shine`, `wave` (ripples like a flag), `bounce` (a hop with a squash on landing), or `none`. Plays one loop unless `--loops`, `--duration` or `--live` say otherwise. The built-in image logo uses `spin` by default; a static `--image` stays still unless you give an effect or one of those three flags (which imply `spin`). Already-animated images are left as they are. The ASCII logo knows `shine` (its default), `rainbow`, `wave`, `glitch`, `matrix` and `type`; other names give it `shine`, and `none` turns it off. |
 | `--reveal <none\|cascade\|type>` | Entrance of the system info: line by line, or typed out. Default `none`. |
 | `--export <FILE>` | Save the output as an animated `.webp` / `.gif` (one loop of the logo) or a still `.png` instead of printing it. Uses a built-in font and colour scheme, so it looks the same everywhere. |
-| `--particles <snow\|rain\|sparks>` | Particles drifting over the image logo, on top of any effect. Plays two loops unless told otherwise. |
+| `--particles <snow\|rain\|sparks>` | Particles drifting over the logo, on top of any effect. On the ASCII logo they are characters (`*`, `|`, `+`). Plays two loops (three on ASCII) unless told otherwise. |
 | `--icons [on\|only]` | Nerd Font icons before the labels (`on`, also plain `--icons`) or instead of them (`only`). Needs a Nerd Font in your terminal. |
 | `--gradient [#RRGGBB,#RRGGBB]` | Fade the label colour from the first line to the last. Plain `--gradient` starts at the accent colour. |
 | `--border <rounded\|square>` | A frame around the info, with the title set into its top edge. |
@@ -299,8 +303,8 @@ binaries for Linux x86_64 and macOS aarch64 (Apple Silicon), and attaches
 them — plus SHA-256 checksums — to a GitHub Release.
 
 ```sh
-git tag v0.3.0
-git push origin v0.3.0
+git tag v0.3.1
+git push origin v0.3.1
 ```
 
 ## License
