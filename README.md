@@ -151,7 +151,7 @@ livefetch --image logo.gif --chroma '#ffffff' --chroma-tolerance 32
 
 ### Shell completions and man page
 
-The `livefetch-git` package installs both. Anywhere else:
+The AUR packages install both. Anywhere else:
 
 ```sh
 livefetch --completions zsh  > ~/.zfunc/_livefetch        # a directory in your $fpath
@@ -261,8 +261,8 @@ binaries for Linux x86_64 and macOS aarch64 (Apple Silicon), and attaches
 them — plus SHA-256 checksums — to a GitHub Release.
 
 ```sh
-git tag v0.2.0
-git push origin v0.2.0
+git tag v0.2.1
+git push origin v0.2.1
 ```
 
 ## License
