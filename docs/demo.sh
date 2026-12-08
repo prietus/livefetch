@@ -2,7 +2,7 @@
 # A scripted tour of livefetch, made to be screen-recorded: it "types" each
 # command at a fake prompt, runs it, pauses, and clears the screen.
 #
-#   docs/demo.sh            # run the tour (about 70 seconds)
+#   docs/demo.sh            # run the tour (about 90 seconds)
 #   LIVEFETCH=/path/to/livefetch docs/demo.sh
 #
 # Start your recorder, run this in a terminal of roughly 100x32, stop the
@@ -47,6 +47,20 @@ run() {
     "$LIVEFETCH" "$@"
 }
 
+# The same, for a command that runs until stopped: let it play for a
+# while, then end it the way Ctrl-C would.
+run_for() {
+    local secs=$1 pid
+    shift
+    type_line "livefetch $*"
+    # A background job gets no terminal on stdin unless it is given one.
+    "$LIVEFETCH" "$@" < /dev/tty &
+    pid=$!
+    sleep "$secs"
+    kill -INT "$pid" 2>/dev/null
+    wait "$pid" 2>/dev/null
+}
+
 # Pause on the result, then start the next scene on a clean screen.
 next() {
     sleep "${1:-1.2}"
@@ -74,8 +88,6 @@ next 0.8
 # 4. ASCII art is animated too.
 run --logo-style ascii --effect matrix --detail minimal
 next 0.8
-run --logo-style ascii --logo ubuntu --effect rainbow --loops 2 --detail minimal
-next 0.8
 
 # 5. Any picture works; a solid background is removed on the fly.
 if [ -f "$HOME/Pictures/arch_coin.gif" ]; then
@@ -90,7 +102,14 @@ next
 run --logo-position top --separator " → " --detail minimal
 next
 
-# 7. Your own modules: any command can be a line of info.
+# 7. Dress it up: a frame, a colour fade, icons (needs a Nerd Font), and
+#    weather over the logo.
+run --border rounded --gradient --icons
+next
+run --particles snow --detail minimal
+next
+
+# 8. Your own modules: any command can be a line of info.
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cat > "$work/custom.json" <<'JSON'
@@ -109,6 +128,10 @@ printf '\n'
 run --config custom.json --detail minimal
 next 1.6
 
-# 8. Back to the default, left on screen as the closing shot.
+# 9. Live: the logo keeps moving and the info stays current.
+run_for 5 --config custom.json --live --refresh 1 --modules title,clock,today,procs
+next 0.6
+
+# 10. Back to the default, left on screen as the closing shot.
 run --reveal cascade
 sleep 1.5
