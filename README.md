@@ -9,9 +9,7 @@ A fastfetch-style system info tool, with two twists the others don't have:
 
 The tour above is [`docs/demo.sh`](docs/demo.sh); run it to see the same thing in your own terminal.
 
-![livefetch on Linux: the Arch coin spinning in foot](docs/demo-linux.webp)
-
-![livefetch on macOS: the built-in apple logo in kitty](docs/demo-macos.webp)
+![livefetch in three kitty windows at once: macOS shining, Debian turning and Arch waving, each logo without a plate](docs/demo-desktop.webp)
 
 ## Install
 
