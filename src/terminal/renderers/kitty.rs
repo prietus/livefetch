@@ -294,22 +294,15 @@ impl Renderer for KittyRenderer {
     }
 
     fn finish(&mut self, out: &mut dyn Write) -> Result<()> {
-        if self.tmux {
-            // The cells on screen still point at the last frame shown: keep
-            // that image, drop the others.
-            for i in 0..self.frames.len() {
-                let id = self.frame_id(i);
-                if self.prev_placed != Some(id) {
-                    command(out, true, &format!("a=d,d=I,i={id},q=2"), b"")?;
-                }
-            }
-            return Ok(());
-        }
-        // Delete every image we uploaded (and its placements) so nothing
-        // lingers in the terminal's image store after we exit.
+        // The picture on screen is the last frame shown: keep that image, so
+        // the logo stays next to the info like any other output, and drop
+        // the rest. The terminal frees the kept one itself once it is
+        // cleared or scrolls away.
         for i in 0..self.frames.len() {
             let id = self.frame_id(i);
-            write!(out, "\x1b_Ga=d,d=I,i={},q=2;\x1b\\", id)?;
+            if self.prev_placed != Some(id) {
+                command(out, self.tmux, &format!("a=d,d=I,i={id},q=2"), b"")?;
+            }
         }
         Ok(())
     }
